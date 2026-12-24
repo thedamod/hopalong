@@ -4,6 +4,8 @@ import { headers } from "next/headers";
 import { db } from "./db";
 import { account, session, user, verification } from "./db/auth-schema";
 
+const CAMPUS_EMAIL_DOMAIN = "hyderabad.bits-pilani.ac.in";
+
 export const authConfigured = Boolean(
   process.env.DATABASE_URL && process.env.BETTER_AUTH_URL && process.env.BETTER_AUTH_SECRET &&
   process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET,
@@ -19,6 +21,7 @@ function createAuth() {
       google: {
         clientId: process.env.GOOGLE_CLIENT_ID!,
         clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
+        hd: CAMPUS_EMAIL_DOMAIN,
       },
     },
     account: { encryptOAuthTokens: true },
@@ -35,5 +38,7 @@ export function getAuth() {
 
 export async function currentUser() {
   const auth = getAuth();
-  return auth ? (await auth.api.getSession({ headers: await headers() }))?.user ?? null : null;
+  if (!auth) return null;
+  const user = (await auth.api.getSession({ headers: await headers() }))?.user;
+  return user?.emailVerified && user.email.toLowerCase().endsWith(`@${CAMPUS_EMAIL_DOMAIN}`) ? user : null;
 }

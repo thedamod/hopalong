@@ -21,6 +21,8 @@ Open http://localhost:3000. With no credentials, you can use the Hyderabad map a
 4. To enable Google location search and the Google basemap, enable **Maps JavaScript API** and **Places API (New)** in Google Cloud and set `NEXT_PUBLIC_GOOGLE_MAPS_KEY` to a browser key restricted to your site and those APIs. A local map and preset Hyderabad landmarks are available without it.
 5. Restart the dev server after changing environment variables. For production, apply the migrations to the target database and configure the same variables before building.
 
+Google sign-in requires a verified BITS Hyderabad Workspace account (`@hyderabad.bits-pilani.ac.in`). Keep the OAuth client secret and Better Auth secret in the ignored `.env.local` file. The Maps key is used in the browser, so restrict it to your local origin and the two Maps APIs above.
+
 ## Matching and contact sharing
 
 The BITS Hyderabad main gate is the campus endpoint. Riders choose a direction, an off-campus point, and a departure time in India Standard Time. Searches return upcoming rides in the same direction within **30 minutes** and **3 km** of the off-campus point. The radius is measured straight-line. The map’s dashed line identifies the two endpoints.
