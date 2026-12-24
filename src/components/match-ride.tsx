@@ -122,7 +122,7 @@ export function MatchRide({ draft, match, onRequest }: { draft: Draft; match: Ma
       {hasDriveTimes && <div id={timesId} className="road-times" hidden={!expanded || busy}>
         {data?.kind === "comparison" && <DriveDiagram draft={draft} match={match} data={data.data} />}
         {data?.kind === "itinerary" && <>
-          <h4>Estimated drive · {minutes(data.total)}</h4>
+          <h4>Rough drive estimate · {minutes(data.total)}</h4>
           <ol className="ride-estimate-stops">
             {data.places.map((place, index) => <li key={index}>{place}
               {index < data.legs.length && <small> · {minutes(data.legs[index])} to {data.places[index + 1]}</small>}

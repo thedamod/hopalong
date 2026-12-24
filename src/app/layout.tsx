@@ -8,8 +8,8 @@ import "./globals.css";
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.BETTER_AUTH_URL || "http://localhost:3000"),
   twitter: { card: "summary_large_image" },
-  title: "HopAlong — Campus ride sharing",
-  description: "Find a cab share to or from BITS Hyderabad.",
+  title: "RYDE — Campus rides, together",
+  description: "Find your ride to and from BITS Hyderabad.",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

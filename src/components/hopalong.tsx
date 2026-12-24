@@ -291,7 +291,7 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
   return (<>
     <header className="site-header">
       <div className="site-nav shell">
-        <strong className="brand">HopAlong</strong>
+        <strong className="brand">RYDE</strong>
         <nav className="nav-actions" aria-label="Main navigation">
           <Link href="/about">About</Link>
           {user && onboarded && <a href="#my-trips">My rides</a>}
@@ -396,7 +396,7 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
       <DialogContent>
         {modal === "account" && <>
           <DialogHeader>
-            <DialogTitle>{user ? onboarded ? "Your account" : "Add your phone number" : "Sign in to HopAlong"}</DialogTitle>
+            <DialogTitle>{user ? onboarded ? "Your account" : "Add your phone number" : "Sign in to RYDE"}</DialogTitle>
             <DialogDescription>{user ? onboarded ? user.email : "Your number is shared only after you and another rider agree to connect." : "Use your Google account to post trips and connect with ride partners."}</DialogDescription>
           </DialogHeader>
           {dialogError && <p className="inline-error" role="alert">{dialogError}</p>}

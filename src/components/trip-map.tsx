@@ -192,7 +192,7 @@ export function TripMap({ direction, point, stops, picking, onPick, onToggle }: 
       <div className="map-stage" ref={node} />
       {canPick && query && <div className="map-label map-drive-summary" role="status">
         <CarFront aria-hidden="true" />
-        {driving ? <span><strong>{estimatedDriveTime(driving.duration)}</strong><span>{(driving.distance / 1000).toFixed(1)} km · Estimated drive</span></span>
+        {driving ? <span><strong>{estimatedDriveTime(driving.duration)}</strong><span>{(driving.distance / 1000).toFixed(1)} km · Rough estimate, traffic not included</span></span>
           : currentResult ? "Driving route unavailable" : "Finding driving route…"}
       </div>}
       {canPick && <div className="map-tools">

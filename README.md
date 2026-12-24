@@ -1,6 +1,6 @@
-# HopAlong
+# RYDE
 
-HopAlong helps people sharing a cab to or from BITS Hyderabad find each other. It’s a single Next.js app with shadcn/ui, Better Auth and Google OAuth, a TanStack DB workspace, and Drizzle on PostgreSQL.
+RYDE helps people sharing a cab to or from BITS Hyderabad find each other. Campus rides, together. It’s a single Next.js app with shadcn/ui, Better Auth and Google OAuth, a TanStack DB workspace, and Drizzle on PostgreSQL.
 
 ## Run locally
 
@@ -30,7 +30,7 @@ After Google sign-in, the rider adds their phone number. A rider can post a trip
 
 The Drizzle migrations provision the new schema. Existing Supabase users and posts are not imported.
 
-The inline picker supports both endpoints. Choosing an off-campus location in the campus field moves BITS Hyderabad to the opposite end of the trip. The map automatically requests a driving route through the selected locations in travel order and shows the estimated drive time and distance. Nearby matches can request OSRM driving times between the two off-campus stops, for each rider's direct journey, and for the shared journey in both stop orders. Estimates use road distances and default speeds without live traffic or pickup waiting time. Local development uses the rate-limited FOSSGIS demo. Set `OSRM_URL` to a car routing service you operate or have permission to use for production. The service receives the selected coordinates for map routes and **Drive times** requests.
+The inline picker supports both endpoints. Choosing an off-campus location in the campus field moves BITS Hyderabad to the opposite end of the trip. The map automatically requests a driving route through the selected locations in travel order and shows an estimated drive time and distance. Treat drive times as rough estimates because they use default road speeds without live traffic or pickup waiting time. Nearby matches can request OSRM driving times between the two off-campus stops, for each rider's direct journey, and for the shared journey in both stop orders. Local development uses the rate-limited FOSSGIS demo. Set `OSRM_URL` to a car routing service you operate or have permission to use for production. The service receives the selected coordinates for map routes and **Drive times** requests.
 
 ## Public transport
 

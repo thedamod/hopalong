@@ -13,7 +13,7 @@ export const authConfigured = Boolean(
 
 function createAuth() {
   return betterAuth({
-    appName: "HopAlong",
+    appName: "RYDE",
     baseURL: process.env.BETTER_AUTH_URL,
     secret: process.env.BETTER_AUTH_SECRET,
     database: drizzleAdapter(db, { provider: "pg", schema: { account, session, user, verification } }),

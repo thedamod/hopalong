@@ -1,7 +1,7 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 
-export const PLATFORM_NAME = "HopAlong";
+export const PLATFORM_NAME = "RYDE";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
