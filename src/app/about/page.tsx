@@ -17,8 +17,8 @@ export default function AboutPage() {
           <section aria-labelledby="creators">
             <h2 id="creators">Creators</h2>
             <dl>
-              <div><dt>Abhiram Damodara</dt><dd>First year · MSc Econ</dd></div>
-              <div><dt>Tejash Reddy</dt><dd>Second year · MSc Semicon</dd></div>
+              <div><div className="about-portrait" aria-hidden="true"><span>AD</span></div><dt>Abhiram Damodara</dt><dd>First year · MSc Econ</dd></div>
+              <div><div className="about-portrait" aria-hidden="true"><span>TR</span></div><dt>Tejash Reddy</dt><dd>Second year · MSc Semicon</dd></div>
             </dl>
           </section>
         </div>
