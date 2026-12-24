@@ -34,7 +34,9 @@ The Drizzle migrations provision the new schema. Existing Supabase users and pos
 
 The map renders [OpenFreeMap](https://openfreemap.org/) vector tiles with MapLibre GL and Leaflet. It needs no API key or billing account. The integration follows the approach in the MIT-licensed [shadcn-map](https://github.com/tonghohin/shadcn-map/tree/47c8e9b) component, with the app’s existing shadcn/ui controls.
 
-If tiles or WebGL are unavailable, the picker uses the bundled Hyderabad map. Both maps use [OpenStreetMap data](https://www.openstreetmap.org/copyright) via [OpenMapTiles](https://openmaptiles.org/). Riders can filter the built-in destinations without contacting a search service or select a point on the map.
+If tiles or WebGL are unavailable, the picker uses the bundled Hyderabad map. Both maps use [OpenStreetMap data](https://www.openstreetmap.org/copyright) via [OpenMapTiles](https://openmaptiles.org/).
+
+Place autocomplete uses [Photon](https://github.com/komoot/photon) to look up OpenStreetMap names and addresses, with a bias toward Hyderabad. Local development uses Photon’s public demo for occasional searches. For production, set `PHOTON_URL` to a Photon instance you operate or have permission to use. Popular destinations and map pins remain available if search is offline.
 
 ## Checks
 

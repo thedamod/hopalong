@@ -120,11 +120,13 @@ button.location-value:focus-visible::after { outline: 2px solid var(--ring); }
 .notice a { text-decoration: underline; text-underline-offset: 3px; margin-left: 6px; }
 .inline-error { color: var(--destructive); font-size: 13px; margin-top: 8px; }
 .contact-number { font: 19px var(--font-mono); }
-.place-list { display: grid; }
-.place-list button { display: flex; text-align: left; align-items: center; justify-content: space-between; gap: 11px; border-radius: 8px; padding: 9px 10px; cursor: pointer; font-size: 13px; }
-.place-list button:hover { background: var(--muted); }
-.place-list svg { flex: none; color: var(--muted-foreground); }
-.place-list p { font-size: 12px; color: var(--muted-foreground); padding: 10px 0; }
+.place-search { display: grid; min-width: 0; gap: 8px; }
+.place-list { display: grid; max-height: min(36dvh, 17rem); overflow-y: auto; overscroll-behavior: contain; }
+.place-list button { display: grid; gap: 2px; text-align: left; border-radius: 8px; padding: 9px 10px; cursor: pointer; font-size: 13px; overflow-wrap: anywhere; }
+.place-list button:hover, .place-list button[aria-selected="true"] { background: var(--muted); }
+.place-list small, .place-status, .place-attribution { font-size: 12px; color: var(--muted-foreground); }
+.place-attribution { font-size: 10px; padding-inline: 10px; }
+.place-attribution a:hover { text-decoration: underline; }
 .account-form { display: grid; gap: 9px; }
 .dialog-note { color: var(--muted-foreground); font-size: 13px; line-height: 1.6; }
 
