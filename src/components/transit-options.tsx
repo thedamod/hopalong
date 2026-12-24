@@ -1,8 +1,66 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { tripTime, type Direction, type Point } from "@/lib/trips";
-import type { TransitOption } from "@/lib/transit/types";
+import type { TransitLeg, TransitMode, TransitOption } from "@/lib/transit/types";
+
+type Track = TransitMode | "transfer";
+
+function TransitStop({ name, arrival, departure, incoming, outgoing }: {
+  name: string;
+  arrival?: string | null;
+  departure?: string | null;
+  incoming?: Track;
+  outgoing?: Track;
+}) {
+  const transferHere = incoming && outgoing && incoming !== "transfer" && outgoing !== "transfer";
+
+  return (
+    <li className="transit-stop">
+      <span className="transit-stop-rail" aria-hidden="true">
+        <span className="transit-rail-in" data-track={incoming} />
+        <span className="transit-rail-out" data-track={outgoing} />
+        <span className="transit-stop-dot" data-track={transferHere ? undefined : outgoing ?? incoming} data-transfer={transferHere || undefined} />
+      </span>
+      <span>
+        {name}
+        {transferHere && <small className="transit-same-stop">Transfer</small>}
+      </span>
+      {(arrival || departure !== undefined) && <span className="transit-times">
+        {arrival && <time dateTime={arrival}><span className="sr-only">Arrives </span>{tripTime(arrival)}</time>}
+        {departure === null && <small>Check departure</small>}
+        {departure && <time dateTime={departure}><span className="sr-only">Departs </span>{tripTime(departure)}</time>}
+      </span>}
+    </li>
+  );
+}
+
+function TransitRoute({ legs }: { legs: TransitLeg[] }) {
+  return (
+    <ol className="transit-route" aria-label="Stops in travel order">
+      {legs.map((leg, index) => {
+        const previous = legs[index - 1];
+        const next = legs[index + 1];
+        const transferHere = next?.board === leg.alight;
+        return (
+          <Fragment key={`${leg.mode}:${leg.route}:${leg.board}:${leg.departure}`}>
+            {previous?.alight !== leg.board && (
+              <TransitStop name={leg.board} departure={leg.departure} incoming={previous && "transfer"} outgoing={leg.mode} />
+            )}
+            <TransitStop
+              name={leg.alight}
+              arrival={leg.arrival}
+              departure={transferHere ? next.departure : undefined}
+              incoming={leg.mode}
+              outgoing={transferHere ? next.mode : next && "transfer"}
+            />
+            {next && !transferHere && <li className="transit-transfer">Transfer</li>}
+          </Fragment>
+        );
+      })}
+    </ol>
+  );
+}
 
 export function TransitOptions({ point, direction, date, time }: { point: Point | null; direction: Direction; date: string; time: string }) {
   const timestamp = Date.parse(`${date}T${time}:00+05:30`);
@@ -37,18 +95,20 @@ export function TransitOptions({ point, direction, date, time }: { point: Point 
       {current?.options?.length === 0 && <p className="empty-message" role="status">No scheduled route found nearby within two hours of departure.</p>}
       <div className="transit-list">
         {current?.options?.map((option) => (
-          <article className="transit-option" key={option.legs.map((leg) => `${leg.route}:${leg.departure}`).join("/")}>
+          <article className="transit-option" key={option.legs.map((leg) => `${leg.mode}:${leg.route}:${leg.board}:${leg.departure}`).join("/")}>
             <div className="transit-option-heading">
-              <strong>{option.legs.map((leg) => leg.mode === "bus" ? `Bus ${leg.route}` : `Metro ${leg.route}`).join(" → ")}</strong>
+              <strong className="transit-services">
+                {option.legs.map((leg, index) => (
+                  <Fragment key={`${leg.mode}:${leg.route}:${leg.board}:${leg.departure}`}>
+                    {index > 0 && <span className="transit-service-arrow">{" → "}</span>}
+                    <span className="transit-service" data-track={leg.mode}>{leg.mode === "bus" ? "Bus" : "Metro"} {leg.route}</span>
+                  </Fragment>
+                ))}
+              </strong>
               <span>{option.minutes === null ? "Arrival varies" : `~${option.minutes} min total`}</span>
             </div>
-            {option.legs.map((leg) => (
-              <div className="transit-leg" key={`${leg.route}:${leg.departure}`}>
-                <span>{leg.board} → {leg.alight}</span>
-                <span>{leg.departure ? tripTime(leg.departure) : "Check departure at station"}{leg.arrival ? ` – ${tripTime(leg.arrival)}` : ""}</span>
-              </div>
-            ))}
-            {option.walkMinutes > 0 && <small>~{option.walkMinutes} min walking</small>}
+            <TransitRoute legs={option.legs} />
+            {option.walkMinutes > 0 && <small className="transit-walk">~{option.walkMinutes} min walking</small>}
           </article>
         ))}
       </div>
