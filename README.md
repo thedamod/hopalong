@@ -18,10 +18,9 @@ Open http://localhost:3000. With no credentials, you can use the Hyderabad map a
 1. Copy `.env.example` to `.env.local` and set `DATABASE_URL` to a PostgreSQL database.
 2. Run `npm run db:migrate` to create the app and Better Auth tables.
 3. Set `BETTER_AUTH_SECRET` and `BETTER_AUTH_URL` to a generated secret and your app’s origin. Create a Google OAuth **Web application** client and add `<BETTER_AUTH_URL>/api/auth/callback/google` as an authorized redirect URI. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
-4. To enable Google location search and the Google basemap, enable **Maps JavaScript API** and **Places API (New)** in Google Cloud and set `NEXT_PUBLIC_GOOGLE_MAPS_KEY` to a browser key restricted to your site and those APIs. A local map and preset Hyderabad landmarks are available without it.
-5. Restart the dev server after changing environment variables. For production, apply the migrations to the target database and configure the same variables before building.
+4. Restart the dev server after changing environment variables. For production, apply the migrations to the target database and configure the same variables before building.
 
-Google sign-in requires a verified BITS Hyderabad Workspace account (`@hyderabad.bits-pilani.ac.in`). Keep the OAuth client secret and Better Auth secret in the ignored `.env.local` file. The Maps key is used in the browser, so restrict it to your local origin and the two Maps APIs above.
+Google sign-in requires a verified BITS Hyderabad Workspace account (`@hyderabad.bits-pilani.ac.in`). Keep the OAuth client secret and Better Auth secret in the ignored `.env.local` file.
 
 ## Matching and contact sharing
 
@@ -33,7 +32,9 @@ The Drizzle migrations provision the new schema. Existing Supabase users and pos
 
 ## Map data
 
-The bundled Hyderabad map uses [OpenStreetMap data](https://www.openstreetmap.org/copyright) through [OpenFreeMap](https://openfreemap.org/) and [OpenMapTiles](https://openmaptiles.org/). Google Places searches move the map to the selected area so the rider can place their own trip pin.
+The map renders [OpenFreeMap](https://openfreemap.org/) vector tiles with MapLibre GL and Leaflet. It needs no API key or billing account. The integration follows the approach in the MIT-licensed [shadcn-map](https://github.com/tonghohin/shadcn-map/tree/47c8e9b) component, with the app’s existing shadcn/ui controls.
+
+If tiles or WebGL are unavailable, the picker uses the bundled Hyderabad map. Both maps use [OpenStreetMap data](https://www.openstreetmap.org/copyright) via [OpenMapTiles](https://openmaptiles.org/). Riders can filter the built-in destinations without contacting a search service or select a point on the map.
 
 ## Checks
 

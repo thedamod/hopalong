@@ -81,9 +81,8 @@ button.location-value:focus-visible::after { outline: 2px solid var(--ring); }
 .map-card { height: 100%; min-height: 398px; background: var(--map-paper); border-radius: 24px; overflow: hidden; position: relative; isolation: isolate; color: var(--map-fg); }
 .map-stage { position: absolute; inset: 0; z-index: 0; background: var(--map-paper); }
 .map-card--picking .leaflet-container { cursor: crosshair; }
-.map-top { position: absolute; top: 13px; left: 13px; right: 64px; z-index: 2; pointer-events: none; }
-.map-search { width: min(100%, 330px); pointer-events: auto; }
-.map-search gmp-place-autocomplete { width: 100%; color-scheme: dark; }
+.map-live-pane { z-index: 250; opacity: 0; pointer-events: none; }
+.map-live-pane--visible { opacity: 1; }
 .map-label { display: inline-flex; align-items: center; gap: 6px; background: #181c24; color: var(--map-fg); border: 1px solid var(--map-border); border-radius: 6px; padding: 6px 8px; font: 500 10px var(--font-mono); letter-spacing: .02em; }
 .map-label svg { width: 13px; height: 13px; color: var(--primary); }
 .map-tools { display: grid; gap: 7px; position: absolute; z-index: 2; right: 13px; top: 13px; }
