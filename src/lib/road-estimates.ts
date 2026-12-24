@@ -9,13 +9,28 @@ export type RoadTimes = {
 
 const duration = z.number().nonnegative().nullable();
 const table = z.object({ code: z.literal("Ok"), durations: z.array(z.array(duration)) });
+const line = z.object({
+  code: z.literal("Ok"),
+  routes: z.array(z.object({
+    duration: z.number().nonnegative(),
+    distance: z.number().nonnegative(),
+    geometry: z.object({
+      type: z.literal("LineString"),
+      coordinates: z.array(z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)])).min(2),
+    }),
+  })).min(1),
+});
+export type DrivingRoute = z.infer<typeof line>["routes"][number];
+
 const demo = !process.env.OSRM_URL && process.env.NODE_ENV === "development";
 const base = process.env.OSRM_URL || (demo ? "https://routing.openstreetmap.de/routed-car/" : undefined);
-const cache = new Map<string, { until: number; durations: Promise<z.infer<typeof table>["durations"]> }>();
+type Cache<T> = Map<string, { until: number; result: Promise<T> }>;
+const tables: Cache<z.infer<typeof table>["durations"]> = new Map();
+const routes: Cache<DrivingRoute> = new Map();
 let nextRequest = 0;
 
-async function loadTable(endpoint: string, coords: string, size: number) {
-  const url = new URL(`table/v1/driving/${coords}?annotations=duration`, endpoint.endsWith("/") ? endpoint : endpoint + "/");
+async function loadRoadData(endpoint: string, path: string) {
+  const url = new URL(path, endpoint.endsWith("/") ? endpoint : endpoint + "/");
   const response = await fetch(url, {
     headers: { "User-Agent": "HopAlong/0.1 (BITS Hyderabad ride-sharing demo)" },
     signal: AbortSignal.timeout(6500),
@@ -25,16 +40,18 @@ async function loadTable(endpoint: string, coords: string, size: number) {
     if (demo && response.status === 429) nextRequest = Date.now() + 30000;
     throw new Error("Road routing is unavailable");
   }
-  const { durations } = table.parse(await response.json());
-  if (durations.length !== size || durations.some((row) => row.length !== size)) throw new Error("Incomplete road estimates");
-  return durations;
+  return response.json();
 }
 
 function add(a: number | null, b: number | null) {
   return a === null || b === null ? null : a + b;
 }
 
-async function routeTable(points: Point[]) {
+async function cachedRoadData<T>(
+  cache: Cache<T>,
+  points: Point[],
+  load: (endpoint: string, coords: string) => Promise<T>,
+) {
   if (!base) return null;
   const coords = points.map(({lng, lat}) => `${lng.toFixed(6)},${lat.toFixed(6)}`).join(";");
   let item = cache.get(coords);
@@ -46,15 +63,33 @@ async function routeTable(points: Point[]) {
       const oldest = cache.keys().next().value;
       if (oldest !== undefined) cache.delete(oldest);
     }
-    item = { until: now + 600000, durations: loadTable(base, coords, points.length) };
+    item = { until: now + 600000, result: load(base, coords) };
     cache.set(coords, item);
   }
   try {
-    return await item.durations;
+    return await item.result;
   } catch {
     if (cache.get(coords) === item) cache.delete(coords);
     return null;
   }
+}
+
+function routeTable(points: Point[]) {
+  return cachedRoadData(tables, points, async (endpoint, coords) => {
+    const data = await loadRoadData(endpoint, `table/v1/driving/${coords}?annotations=duration`);
+    const { durations } = table.parse(data);
+    if (durations.length !== points.length || durations.some((row) => row.length !== points.length)) {
+      throw new Error("Incomplete road estimates");
+    }
+    return durations;
+  });
+}
+
+export function drivingRoute(points: Point[]) {
+  return cachedRoadData(routes, points, async (endpoint, coords) => {
+    const data = await loadRoadData(endpoint, `route/v1/driving/${coords}?overview=full&geometries=geojson&generate_hints=false`);
+    return line.parse(data).routes[0];
+  });
 }
 
 export async function itineraryEstimates(points: Point[]) {

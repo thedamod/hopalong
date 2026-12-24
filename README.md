@@ -30,7 +30,7 @@ After Google sign-in, the rider adds their phone number. A rider can post a trip
 
 The Drizzle migrations provision the new schema. Existing Supabase users and posts are not imported.
 
-The inline picker supports both endpoints. Choosing an off-campus location in the campus field moves BITS Hyderabad to the opposite end of the trip. Nearby matches can request OSRM driving times between the two off-campus stops, for each rider's direct journey, and for the shared journey in both stop orders. Estimates use road distances and default speeds without live traffic or pickup waiting time. Local development uses the rate-limited FOSSGIS demo. Set `OSRM_URL` to a car routing service you operate or have permission to use for production. The requested coordinates are sent to that service when the rider clicks **Drive times**.
+The inline picker supports both endpoints. Choosing an off-campus location in the campus field moves BITS Hyderabad to the opposite end of the trip. The map automatically requests a driving route through the selected locations in travel order and shows the estimated drive time and distance. Nearby matches can request OSRM driving times between the two off-campus stops, for each rider's direct journey, and for the shared journey in both stop orders. Estimates use road distances and default speeds without live traffic or pickup waiting time. Local development uses the rate-limited FOSSGIS demo. Set `OSRM_URL` to a car routing service you operate or have permission to use for production. The service receives the selected coordinates for map routes and **Drive times** requests.
 
 ## Public transport
 

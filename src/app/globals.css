@@ -111,6 +111,10 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .map-live-pane--visible { opacity: 1; }
 .map-label { display: inline-flex; align-items: center; gap: 6px; background: #181c24; color: var(--map-fg); border: 1px solid var(--map-border); border-radius: 6px; padding: 6px 8px; font: 500 10px var(--font-mono); letter-spacing: .02em; }
 .map-label svg { width: 13px; height: 13px; color: var(--primary); }
+.map-drive-summary { position: absolute; z-index: 2; top: 13px; left: 13px; pointer-events: none; padding: 8px 10px; gap: 8px; box-shadow: 0 3px 12px #090b0f70; }
+.map-drive-summary > span { display: grid; gap: 2px; }
+.map-drive-summary strong { font: 650 14px var(--font-sans); }
+.map-drive-summary > span > span { color: #c1c9d9; }
 .map-tools { display: grid; gap: 7px; position: absolute; z-index: 2; right: 13px; top: 13px; }
 .zoom-stack { display: grid; gap: 5px; }
 .map-bottom { position: absolute; z-index: 2; left: 13px; bottom: 26px; }
@@ -122,6 +126,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .map-pin { display: flex; align-items: center; width: max-content; position: relative; pointer-events: none; height: 0; gap: 11px; color: var(--map-fg); font-family: var(--font-sans); }
 .map-pin-dot { width: 14px; height: 14px; flex: none; position: relative; margin-left: -7px; border-radius: 50%; border: 2px solid #101624; background: var(--primary); box-shadow: 0 0 0 2px #ededed70, 0 0 0 8px #ededed1e; }
 .map-pin--to .map-pin-dot { border-radius: 4px; background: #dbe0ed; box-shadow: 0 0 0 2px #dbe0ed60; }
+.map-pin--stop .map-pin-dot { width: 10px; height: 10px; margin-left: -5px; background: #8da9ff; box-shadow: 0 0 0 2px #8da9ff60; }
 .map-pin-label { display: grid; max-width: 135px; gap: 1px; background: #151a24; border: 1px solid #42506c; border-radius: 6px; padding: 5px 8px; box-shadow: 0 3px 12px #090b0f70; line-height: 1.2; }
 .map-pin-label small { color: var(--accent-text); text-transform: uppercase; letter-spacing: .075em; font: 8px/1.2 var(--font-mono); }
 .map-pin-label strong { font-size: 11px; font-weight: 550; }

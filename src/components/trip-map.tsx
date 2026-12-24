@@ -1,8 +1,9 @@
 "use client";
 
-import { Crosshair, Minus, Plus, X } from "lucide-react";
+import { CarFront, Crosshair, Minus, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { addLiveBasemap } from "@/lib/openfreemap";
+import type { DrivingRoute } from "@/lib/road-estimates";
 import { CAMPUS, endpoints, type Direction, type Point } from "@/lib/trips";
 import { Button } from "./ui/button";
 
@@ -10,14 +11,24 @@ type Coordinate = Pick<Point, "lat" | "lng">;
 type MapHandle = {
   center: () => Coordinate;
   zoom: (step: number) => void;
-  route: (direction: Direction, point: Point | null) => void;
+  route: (direction: Direction, point: Point | null, stops: Point[], driving: DrivingRoute | null) => void;
   destroy: () => void;
 };
 
 const initialCenter = { lat: 17.5070, lng: 78.537 };
 type Basemap = "loading" | "live" | "local" | "unavailable";
 
-function pin(label: string, caption: string, variant: "from" | "to") {
+type PinVariant = "from" | "to" | "stop";
+
+function estimatedDriveTime(seconds: number) {
+  if (seconds < 60) return "Under 1 min";
+  const minutes = Math.round(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  return hours ? `About ${hours} hr${remainder ? ` ${remainder} min` : ""}` : `About ${minutes} min`;
+}
+
+function pin(label: string, caption: string, variant: PinVariant) {
   const element = document.createElement("div");
   element.className = `map-pin map-pin--${variant}`;
   const dot = document.createElement("span");
@@ -79,18 +90,25 @@ async function campusMap(
   return {
     center: () => map.getCenter().wrap(),
     zoom: (step) => map.setZoom(map.getZoom() + step, { animate: false }),
-    route: (direction, point) => {
+    route: (direction, point, stops, driving) => {
       route.clearLayers();
       const [from, to] = point ? endpoints(direction, point) : [CAMPUS];
-      const add = (location: Point, caption: string, variant: "from" | "to") => {
+      const add = (location: Point, caption: string, variant: PinVariant) => {
         L.marker(location, {
           interactive: false, keyboard: false,
           icon: L.divIcon({ html: pin(location.label, caption, variant), className: "map-marker", iconSize: [0, 0], iconAnchor: [0, 0] }),
         }).addTo(route);
       };
       if (to) {
-        L.polyline([from, to], { color: "#ededed", weight: 2, dashArray: "5 7", opacity: 0.67, interactive: false }).addTo(route);
-        map.fitBounds(L.latLngBounds(from, to), { paddingTopLeft: [75, 65], paddingBottomRight: [145, 65], maxZoom: 14, animate: false });
+        const tripBounds = L.latLngBounds([from, ...stops, to]);
+        if (driving) {
+          const path = driving.geometry.coordinates.map(([lng, lat]) => L.latLng(lat, lng));
+          tripBounds.extend(L.latLngBounds(path));
+          L.polyline(path, { color: "#172452", weight: 8, interactive: false }).addTo(route);
+          L.polyline(path, { color: "#8da9ff", weight: 5, interactive: false }).addTo(route);
+        }
+        map.fitBounds(tripBounds, { paddingTopLeft: [28, 65], paddingBottomRight: [Math.min(145, node.clientWidth * 0.4), 65], maxZoom: 14, animate: false });
+        stops.forEach((stop, index) => add(stop, `Stop ${index + 1}`, "stop"));
         add(to, "Drop-off", "to");
       }
       add(from, point || direction === "from-campus" ? "Pickup" : "Drop-off", point || direction === "from-campus" ? "from" : "to");
@@ -99,9 +117,10 @@ async function campusMap(
   };
 }
 
-export function TripMap({ direction, point, picking, onPick, onToggle }: {
+export function TripMap({ direction, point, stops, picking, onPick, onToggle }: {
   direction: Direction;
   point: Point | null;
+  stops: Point[];
   picking: boolean;
   onPick: (point: Point) => void;
   onToggle: () => void;
@@ -111,6 +130,10 @@ export function TripMap({ direction, point, picking, onPick, onToggle }: {
   const pick = useRef<(point: Coordinate) => void>(() => {});
   const [basemap, setBasemap] = useState<Basemap>("loading");
   const [ready, setReady] = useState(false);
+  const [driveResult, setDriveResult] = useState<{ query: string; route: DrivingRoute | null } | null>(null);
+  const query = point ? JSON.stringify({ direction, point, stops }) : null;
+  const currentResult = driveResult?.query === query ? driveResult : null;
+  const driving = currentResult?.route ?? null;
 
   useEffect(() => {
     pick.current = (location) => {
@@ -135,12 +158,43 @@ export function TripMap({ direction, point, picking, onPick, onToggle }: {
     };
   }, []);
 
-  useEffect(() => { map.current?.route(direction, point); }, [ready, direction, point]);
+  useEffect(() => {
+    if (!query) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await fetch("/api/drive-route", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: query,
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error("Driving route unavailable");
+        const route: DrivingRoute = await response.json();
+        if (!controller.signal.aborted) setDriveResult({ query, route });
+      } catch {
+        if (!controller.signal.aborted) setDriveResult({ query, route: null });
+      }
+    }, 1250);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query]);
+
+  useEffect(() => {
+    map.current?.route(direction, point, stops, driving);
+  }, [ready, direction, point, stops, driving]);
 
   const canPick = ready && basemap !== "unavailable";
   return (
     <section aria-label="Trip map" data-basemap={basemap} className={`map-card ${picking ? "map-card--picking" : ""}`}>
       <div className="map-stage" ref={node} />
+      {canPick && query && <div className="map-label map-drive-summary" role="status">
+        <CarFront aria-hidden="true" />
+        {driving ? <span><strong>{estimatedDriveTime(driving.duration)}</strong><span>{(driving.distance / 1000).toFixed(1)} km · Estimated drive</span></span>
+          : currentResult ? "Driving route unavailable" : "Finding driving route…"}
+      </div>}
       {canPick && <div className="map-tools">
         <div className="zoom-stack">
           <Button variant="outline" size="icon" type="button" aria-label="Zoom in" title="Zoom in" onClick={() => map.current?.zoom(1)}><Plus /></Button>
@@ -157,7 +211,10 @@ export function TripMap({ direction, point, picking, onPick, onToggle }: {
         {basemap === "unavailable" && <span className="map-label" role="status">Map unavailable. Choose a suggested place.</span>}
       </div>
       {basemap === "local" && <span role="status" className="sr-only">Using the local Hyderabad map</span>}
-      {canPick && <div className="map-attribution"><a href="https://openfreemap.org/" target="_blank" rel="noreferrer">OpenFreeMap</a> · <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a></div>}
+      {canPick && <div className="map-attribution">
+        <a href="https://openfreemap.org/" target="_blank" rel="noreferrer">OpenFreeMap</a> · <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a>
+        {driving && point && <> · <a href={`https://www.openstreetmap.org/fixthemap#map=14/${point.lat}/${point.lng}`} target="_blank" rel="noreferrer">Fix the map</a></>}
+      </div>}
     </section>
   );
 }

@@ -370,7 +370,7 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
             </Dialog>
           </div>
         </form>
-        <div id="map-panel"><TripMap direction={direction} point={point} picking={pinSide !== null} onPick={(value) => { if (pinSide) choosePoint(value, pinSide, true); }} onToggle={() => { if (pinSide) setPinSide(null); else pickOnMap(outsideSide); }} /></div>
+        <div id="map-panel"><TripMap direction={direction} point={point} stops={stops} picking={pinSide !== null} onPick={(value) => { if (pinSide) choosePoint(value, pinSide, true); }} onToggle={() => { if (pinSide) setPinSide(null); else pickOnMap(outsideSide); }} /></div>
       </div>
       {result && <section className="results-section" ref={results} aria-label="Ride results">
         <div className="section-heading">
