@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { LANDMARKS, type Point } from "@/lib/trips";
 import { Combobox, ComboboxInput, ComboboxItem, ComboboxList } from "./ui/combobox";
 
 type Place = Point & { detail: string };
 type SearchResult = { query: string; places: Place[]; failed: boolean };
 
-export function PlaceSearch({ label, onSelect }: { label: string; onSelect: (point: Point) => void }) {
+export function PlaceSearch({ label, onSelect, children }: { label: string; onSelect: (point: Point) => void; children: ReactNode }) {
   const [input, setInput] = useState("");
   const [result, setResult] = useState<SearchResult>();
   const query = input.trim().replace(/\s+/g, " ");
@@ -56,7 +56,7 @@ export function PlaceSearch({ label, onSelect }: { label: string; onSelect: (poi
   return (
     <div className="place-search" onKeyDown={(event) => {
       // Enter without an active option must not submit the surrounding trip form.
-      if (event.key === "Enter" && !event.nativeEvent.isComposing) event.preventDefault();
+      if (event.key === "Enter" && event.target instanceof HTMLInputElement && !event.nativeEvent.isComposing) event.preventDefault();
     }}>
       <Combobox<Place>
         inline
@@ -71,23 +71,26 @@ export function PlaceSearch({ label, onSelect }: { label: string; onSelect: (poi
         }}
       >
         <ComboboxInput aria-label={label} autoFocus placeholder="Search a place or address" maxLength={120} />
-        {status && <p className="place-status" role="status">{status}</p>}
-        <ComboboxList className="place-list" aria-label="Place results" hidden={!places.length}>
-          {(place: Place) => (
-            <ComboboxItem key={`${place.lat},${place.lng},${place.label}`} value={place}>
-              <span>{place.label}</span>
-              {place.detail && <small>{place.detail}</small>}
-            </ComboboxItem>
+        <div className="place-options">
+          {status && <p className="place-status" role="status">{status}</p>}
+          <ComboboxList className="place-list" aria-label="Place results" hidden={!places.length}>
+            {(place: Place) => (
+              <ComboboxItem key={`${place.lat},${place.lng},${place.label}`} value={place}>
+                <span>{place.label}</span>
+                {place.detail && <small>{place.detail}</small>}
+              </ComboboxItem>
+            )}
+          </ComboboxList>
+          {query && places.length > 0 && (
+            <p className="place-attribution">
+              <a href="https://photon.komoot.io/" target="_blank" rel="noreferrer">Photon</a>
+              {" · "}
+              <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>
+            </p>
           )}
-        </ComboboxList>
+          {children}
+        </div>
       </Combobox>
-      {query && places.length > 0 && (
-        <p className="place-attribution">
-          <a href="https://photon.komoot.io/" target="_blank" rel="noreferrer">Photon</a>
-          {" · "}
-          <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>
-        </p>
-      )}
     </div>
   );
 }

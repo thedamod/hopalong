@@ -69,6 +69,18 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
     return () => cancelAnimationFrame(frame);
   }, [user]);
 
+  useEffect(() => {
+    if (!editing) return;
+    const trigger = editing === "pickup" ? pickupTrigger : dropOffTrigger;
+    function dismissOutside(event: MouseEvent) {
+      if (event.target instanceof Node && !trigger.current?.closest(".location-row")?.contains(event.target)) {
+        setEditing((current) => current === editing ? null : current);
+      }
+    }
+    document.addEventListener("click", dismissOutside);
+    return () => document.removeEventListener("click", dismissOutside);
+  }, [editing]);
+
   function open(next: Modal) {
     setDialogError("");
     setModal(next);
@@ -249,11 +261,12 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
           <PlaceSearch label={`Search ${side} places`} onSelect={(place) => {
             choosePoint(place, side);
             trigger.current?.focus();
-          }} />
-          <div className="inline-picker-actions">
-            {side === outsideSide && <button type="button" onClick={() => selectCampus(side)}>Use BITS Hyderabad</button>}
-            <button type="button" onClick={() => pickOnMap(side)}>Choose on map</button>
-          </div>
+          }}>
+            <div className="inline-picker-actions">
+              {side === outsideSide && <button type="button" onClick={() => selectCampus(side)}>Use BITS Hyderabad</button>}
+              <button type="button" onClick={() => pickOnMap(side)}>Choose on map</button>
+            </div>
+          </PlaceSearch>
         </div>}
       </div>
     );
