@@ -1,0 +1,14 @@
+import type { Metadata } from "next";
+import "@fontsource-variable/geist";
+import "@fontsource-variable/geist-mono";
+import "leaflet/dist/leaflet.css";
+import "./globals.css";
+
+export const metadata: Metadata = {
+  title: "HopAlong — Campus ride sharing",
+  description: "Find a cab share to or from BITS Hyderabad.",
+};
+
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  return <html lang="en" className="dark"><body>{children}</body></html>;
+}

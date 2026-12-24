@@ -1,0 +1,41 @@
+import { sql } from "drizzle-orm";
+import { check, doublePrecision, index, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { user } from "./auth-schema";
+
+export * from "./auth-schema";
+
+export const direction = pgEnum("trip_direction", ["from-campus", "to-campus"]);
+export const connectionStatus = pgEnum("connection_status", ["pending", "accepted", "declined"]);
+
+export const profile = pgTable("rider_profile", {
+  userId: text("user_id").primaryKey().references(() => user.id, { onDelete: "cascade" }),
+  phone: text().notNull(),
+}, (table) => [check("profile_e164", sql`${table.phone} ~ '^[+][1-9][0-9]{1,14}$'`)]);
+
+export const trip = pgTable("trip", {
+  id: uuid().primaryKey(),
+  userId: text("user_id").notNull().references(() => profile.userId, { onDelete: "cascade" }),
+  direction: direction().notNull(),
+  label: text().notNull(),
+  lat: doublePrecision().notNull(),
+  lng: doublePrecision().notNull(),
+  leavesAt: timestamp("leaves_at", { withTimezone: true }).notNull(),
+  cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+}, (table) => [
+  index("trip_matching_idx").on(table.direction, table.leavesAt).where(sql`${table.cancelledAt} is null`),
+  index("trip_owner_idx").on(table.userId, table.leavesAt),
+  check("trip_coordinates", sql`${table.lat} between -90 and 90 and ${table.lng} between -180 and 180`),
+]);
+
+export const connection = pgTable("ride_connection", {
+  id: uuid().defaultRandom().primaryKey(),
+  tripA: uuid("trip_a").notNull().references(() => trip.id, { onDelete: "cascade" }),
+  tripB: uuid("trip_b").notNull().references(() => trip.id, { onDelete: "cascade" }),
+  requesterId: text("requester_id").notNull().references(() => profile.userId, { onDelete: "cascade" }),
+  status: connectionStatus().notNull().default("pending"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("connection_pair_idx").on(table.tripA, table.tripB),
+  index("connection_trip_b_idx").on(table.tripB),
+  check("connection_pair_order", sql`${table.tripA} < ${table.tripB}`),
+]);
