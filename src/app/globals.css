@@ -54,6 +54,9 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .shell { width: min(100% - 72px, 1112px); margin-inline: auto; }
 .site-nav { height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .brand { font-size: 18px; font-weight: 620; letter-spacing: -.045em; }
+.nav-actions { display: flex; align-items: center; gap: 16px; }
+.nav-actions a { padding-block: 8px; font-size: 13px; color: var(--muted-foreground); }
+.nav-actions a:hover { color: var(--foreground); }
 .nav-account { height: 34px; font-size: 13px; }
 .main-content { padding-block: 33px 28px; }
 .trip-layout { display: grid; grid-template-columns: 330px minmax(0, 1fr); align-items: stretch; gap: 38px; scroll-margin-top: 16px; }
@@ -80,7 +83,10 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .schedule-row label { display: grid; gap: 7px; min-width: 0; }
 .schedule-row input { min-width: 0; font-size: 13px; }
 .schedule-row input::-webkit-calendar-picker-indicator { opacity: .67; cursor: pointer; margin: 0; padding: 0; }
-.search-submit { width: 100%; margin-top: 17px; font-weight: 620; }
+.trip-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-top: 17px; }
+.search-submit { font-weight: 620; }
+.transit-trigger { width: 44px; height: 44px; }
+.transit-trigger svg { width: 18px; height: 18px; }
 
 #map-panel { min-width: 0; }
 .map-card { height: 100%; min-height: 398px; background: var(--map-paper); border-radius: 24px; overflow: hidden; position: relative; isolation: isolate; color: var(--map-fg); }
@@ -148,7 +154,8 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .place-status { padding: 6px 9px; }
 .place-attribution { font-size: 10px; padding-inline: 9px; }
 .place-attribution a:hover { text-decoration: underline; }
-.transit-section { margin-top: 34px; }
+.transit-dialog { grid-template-rows: auto minmax(0, 1fr); max-height: calc(100dvh - 32px); }
+.transit-options { min-height: 0; overflow-y: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }
 .transit-list { display: grid; gap: 14px; }
 .transit-option { display: grid; gap: 5px; font-size: 13px; }
 .transit-option-heading, .transit-leg { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 18px; }

@@ -1,8 +1,9 @@
 "use client";
 
 import {
-  ArrowDownUp, ChevronDown,
+  ArrowDownUp, BusFront, ChevronDown,
 } from "lucide-react";
+import { QueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { connectRide, findRides, postRide, updatePhone } from "@/app/ride-actions";
@@ -14,7 +15,7 @@ import { MatchRide } from "./match-ride";
 import { TransitOptions } from "./transit-options";
 import { TripMap } from "./trip-map";
 import { Button } from "./ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "./ui/dialog";
 import { Input } from "./ui/input";
 
 type Modal = "account" | "request" | null;
@@ -31,6 +32,7 @@ type Props = {
 
 export function HopAlong({ user, configured, examples, suggestedDate, today, dateLimit, failedSignIn }: Props) {
   const router = useRouter();
+  const [workspaceClient] = useState(() => new QueryClient());
   const [direction, setDirection] = useState<Direction>("from-campus");
   const [point, setPoint] = useState<Point | null>(null);
   const [date, setDate] = useState(suggestedDate.slice(0, 10));
@@ -193,6 +195,7 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
       if (!response.ok) { setError(response.error); return; }
       setResult({ ...result, posted: true });
       setNotice("Trip posted.");
+      void workspaceClient.invalidateQueries();
     } catch { setError("Could not post your trip. Try again."); } finally { setBusy(false); }
   }
 
@@ -206,6 +209,7 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
       setResult({ ...result, posted: true, rides: result.rides.filter((trip) => trip.id !== pendingMatch.id) });
       open(null);
       setNotice(`Request sent to ${pendingMatch.name}.`);
+      void workspaceClient.invalidateQueries();
     } catch { setDialogError("Could not send the request. Try again."); } finally { setBusy(false); }
   }
 
@@ -276,7 +280,10 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
     <header className="site-header">
       <div className="site-nav shell">
         <strong className="brand">HopAlong</strong>
-        <Button variant="outline" className="nav-account" onClick={() => open("account")}>{user ? "Account" : "Sign in"}</Button>
+        <nav className="nav-actions" aria-label="Account navigation">
+          {user && onboarded && <a href="#my-trips">My rides</a>}
+          <Button variant="outline" className="nav-account" onClick={() => open("account")}>{user ? "Account" : "Sign in"}</Button>
+        </nav>
       </div>
     </header>
     <main className="shell main-content">
@@ -302,7 +309,23 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
             <label><span className="field-label">Time (IST)</span><Input required type="time" aria-label="Departure time" value={time} onChange={(event) => { setTime(event.target.value); invalidate(); }} /></label>
           </div>
           {error && <p className="inline-error" role="alert">{error}</p>}
-          <Button className="search-submit" size="lg" disabled={busy} type="submit">{busy ? "Searching…" : "Find rides"}</Button>
+          <div className="trip-actions">
+            <Button className="search-submit" size="lg" disabled={busy} type="submit">{busy ? "Searching…" : "Find rides"}</Button>
+            <Dialog>
+              <DialogTrigger asChild>
+                <Button className="transit-trigger" size="icon" type="button" aria-label="Public transport" title="Public transport">
+                  <BusFront aria-hidden="true" />
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="transit-dialog">
+                <DialogHeader>
+                  <DialogTitle>Public transport</DialogTitle>
+                  <DialogDescription>Scheduled buses and metro · IST</DialogDescription>
+                </DialogHeader>
+                <TransitOptions point={point} direction={direction} date={date} time={time} />
+              </DialogContent>
+            </Dialog>
+          </div>
         </form>
         <div id="map-panel"><TripMap direction={direction} point={point} picking={pinSide !== null} onPick={(value) => { if (pinSide) choosePoint(value, pinSide, true); }} onToggle={() => { if (pinSide) setPinSide(null); else pickOnMap(outsideSide); }} /></div>
       </div>
@@ -314,7 +337,7 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
           </div>
           {configured && !result.posted && <Button variant="outline" disabled={busy} onClick={() => void publish()}>Post my trip</Button>}
         </div>
-        {notice && <p className="notice" role="status">{notice} <a href="#my-trips">My trips</a></p>}
+        {notice && <p className="notice" role="status">{notice} <a href="#my-trips">My rides</a></p>}
         {shown.length ? <div className="ride-list">
           {shown.map((trip) => <MatchRide
             key={`${result.draft.id}:${trip.id}`}
@@ -324,8 +347,7 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
           />)}
         </div> : <p className="empty-message">No matching rides yet.</p>}
       </section>}
-      {point && <TransitOptions point={point} direction={direction} date={date} time={time} />}
-      {user && onboarded && <RideWorkspace key={user.id} userId={user.id} onUseTrip={useTrip} />}
+      {user && onboarded && <RideWorkspace key={user.id} userId={user.id} queryClient={workspaceClient} onUseTrip={useTrip} />}
     </main>
     <Dialog open={modal !== null} onOpenChange={(isOpen) => { if (!isOpen && !busy) open(null); }}>
       <DialogContent>

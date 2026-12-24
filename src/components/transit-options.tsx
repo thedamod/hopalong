@@ -4,9 +4,9 @@ import { useEffect, useState } from "react";
 import { tripTime, type Direction, type Point } from "@/lib/trips";
 import type { TransitOption } from "@/lib/transit/types";
 
-export function TransitOptions({ point, direction, date, time }: { point: Point; direction: Direction; date: string; time: string }) {
+export function TransitOptions({ point, direction, date, time }: { point: Point | null; direction: Direction; date: string; time: string }) {
   const timestamp = Date.parse(`${date}T${time}:00+05:30`);
-  const body = Number.isFinite(timestamp) ? JSON.stringify({ point, direction, leavesAt: new Date(timestamp).toISOString() }) : null;
+  const body = point && Number.isFinite(timestamp) ? JSON.stringify({ point, direction, leavesAt: new Date(timestamp).toISOString() }) : null;
   const [result, setResult] = useState<{ query: string; options: TransitOption[] | null }>();
   const current = result?.query === body ? result : undefined;
 
@@ -28,10 +28,10 @@ export function TransitOptions({ point, direction, date, time }: { point: Point;
     return () => { clearTimeout(timer); controller.abort(); };
   }, [body]);
 
-  if (!body) return null;
+  if (!point) return <p className="empty-message">Choose an off-campus stop to see schedules.</p>;
+  if (!body) return <p className="empty-message">Choose a departure date and time.</p>;
   return (
-    <section className="transit-section" aria-label="Public transport">
-      <div className="section-heading"><div><h2>Public transport</h2><p>Scheduled buses and metro · IST</p></div></div>
+    <div className="transit-options">
       {!current && <p className="empty-message" role="status">Looking up schedules…</p>}
       {current?.options === null && <p className="empty-message" role="status">Schedules are temporarily unavailable.</p>}
       {current?.options?.length === 0 && <p className="empty-message" role="status">No scheduled route found nearby within two hours of departure.</p>}
@@ -58,6 +58,6 @@ export function TransitOptions({ point, direction, date, time }: { point: Point;
         {" · "}
         <a href="https://hmrl.co.in/open-data/" target="_blank" rel="noreferrer">Contains data provided by Hyderabad Metro Rail Ltd.</a>
       </p>}
-    </section>
+    </div>
   );
 }

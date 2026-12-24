@@ -2,7 +2,7 @@
 
 import { createCollection, useLiveQuery } from "@tanstack/react-db";
 import { queryCollectionOptions } from "@tanstack/query-db-collection";
-import { QueryClient } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { answerRide, removeRide, revealContact } from "@/app/ride-actions";
@@ -27,10 +27,11 @@ export function RideRow({ trip, children, person, status, detail }: { trip: Trip
 
 type Entry = { id: string; kind: "trip"; value: Trip } | { id: string; kind: "connection"; value: Connection };
 
-export function RideWorkspace({ userId, onUseTrip }: { userId: string; onUseTrip: (trip: Trip) => void }) {
+export function RideWorkspace({ userId, queryClient, onUseTrip }: { userId: string; queryClient: QueryClient; onUseTrip: (trip: Trip) => void }) {
   const [collection] = useState(() => createCollection(queryCollectionOptions({
     queryKey: ["workspace", userId],
-    queryClient: new QueryClient(),
+    queryClient,
+    enabled: typeof window !== "undefined",
     queryFn: async (): Promise<Entry[]> => {
       const response = await fetch("/api/workspace", { cache: "no-store" });
       if (!response.ok) throw new Error("Could not load your trips.");
@@ -73,20 +74,20 @@ export function RideWorkspace({ userId, onUseTrip }: { userId: string; onUseTrip
     } finally { setBusy(false); }
   }
 
-  if (feed.isLoading) return <p className="empty-message" role="status">Loading your trips…</p>;
-  if (feed.isLoadingError && !feed.data?.length) return <div className="empty-message" role="alert">
-    Could not load your trips.
-    <Button variant="outline" onClick={() => void collection.utils.refetch()}>Try again</Button>
-  </div>;
-
-  if (!trips.length && !connections.length) return null;
+  const loadError = feed.isLoadingError && !feed.data?.length;
 
   return (
-    <div className="workspace-sections" id="my-trips">
+    <section className="workspace-sections" id="my-trips" aria-labelledby="my-rides-title" tabIndex={-1}>
       {error && <p className="inline-error" role="alert">{error}</p>}
-      {trips.length > 0 && <section>
-        <div className="section-heading"><h2>My trips</h2></div>
-        <div className="ride-list">
+      <div>
+        <div className="section-heading"><h2 id="my-rides-title">My rides</h2></div>
+        {feed.isLoading && <p className="empty-message" role="status">Loading your rides…</p>}
+        {loadError && <div className="empty-message" role="alert">
+          Could not load your rides.{" "}
+          <Button size="sm" variant="outline" onClick={() => void collection.utils.refetch()}>Try again</Button>
+        </div>}
+        {!feed.isLoading && !loadError && !trips.length && <p className="empty-message">No rides posted yet.</p>}
+        {trips.length > 0 && <div className="ride-list">
           {trips.map((trip) => {
             const active = trip.upcoming;
             return <RideRow key={trip.id} trip={trip} status={trip.cancelled ? "Cancelled" : active ? "Upcoming" : "Past trip"}>
@@ -94,8 +95,8 @@ export function RideWorkspace({ userId, onUseTrip }: { userId: string; onUseTrip
                 <Button variant="outline" size="sm" onClick={() => onUseTrip(trip)}>Find matches</Button></>}
             </RideRow>;
           })}
-        </div>
-      </section>}
+        </div>}
+      </div>
       {connections.length > 0 && <section>
         <div className="section-heading"><h2>Connections</h2></div>
         <div className="ride-list">
@@ -128,7 +129,7 @@ export function RideWorkspace({ userId, onUseTrip }: { userId: string; onUseTrip
           </DialogFooter>}
         </DialogContent>
       </Dialog>
-    </div>
+    </section>
   );
 }
 
