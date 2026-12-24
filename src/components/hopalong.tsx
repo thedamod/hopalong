@@ -9,8 +9,8 @@ import { connectRide, findRides, postRide, updatePhone } from "@/app/ride-action
 import { authClient } from "@/lib/auth-client";
 import { CAMPUS, DAYS_AHEAD, MATCH_KM, MATCH_MINUTES, distanceKm, localTripTime, type Direction, type Draft, type Match, type Point, type Trip } from "@/lib/trips";
 import { PlaceSearch } from "./place-search";
-import { RideRow, RideWorkspace, SignOutButton } from "./ride-workspace";
-import { RoadTimes } from "./road-times";
+import { RideWorkspace, SignOutButton } from "./ride-workspace";
+import { MatchRide } from "./match-ride";
 import { TransitOptions } from "./transit-options";
 import { TripMap } from "./trip-map";
 import { Button } from "./ui/button";
@@ -47,6 +47,8 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
   const [notice, setNotice] = useState("");
   const [result, setResult] = useState<{ draft: Draft; rides: Match[]; posted: boolean } | null>(null);
   const [pendingMatch, setPendingMatch] = useState<Match | null>(null);
+  const pickupTrigger = useRef<HTMLButtonElement>(null);
+  const dropOffTrigger = useRef<HTMLButtonElement>(null);
   const results = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -224,10 +226,16 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
     const label = side === "pickup" ? "Pickup" : "Drop-off";
     const value = side === outsideSide ? point?.label : CAMPUS.label;
     const open = editing === side;
+    const trigger = side === "pickup" ? pickupTrigger : dropOffTrigger;
     return (
-      <div className="location-row" onKeyDown={(event) => { if (event.key === "Escape") setEditing(null); }}>
+      <div className="location-row" onKeyDown={(event) => {
+        if (event.key !== "Escape" || !open) return;
+        setEditing(null);
+        trigger.current?.focus();
+      }}>
         <button
           type="button"
+          ref={trigger}
           className="location-trigger"
           aria-label={`${label}: ${value ?? "Choose a location"}`}
           aria-expanded={open}
@@ -238,7 +246,10 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
           <span className="location-value"><span className={value ? "" : "location-placeholder"}>{value ?? "Choose a location"}</span><ChevronDown size={15} /></span>
         </button>
         {open && <div className="inline-picker" id={`location-${side}`}>
-          <PlaceSearch label={`Search ${side} places`} onSelect={(place) => choosePoint(place, side)} />
+          <PlaceSearch label={`Search ${side} places`} onSelect={(place) => {
+            choosePoint(place, side);
+            trigger.current?.focus();
+          }} />
           <div className="inline-picker-actions">
             {side === outsideSide && <button type="button" onClick={() => selectCampus(side)}>Use BITS Hyderabad</button>}
             <button type="button" onClick={() => pickOnMap(side)}>Choose on map</button>
@@ -292,12 +303,12 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
         </div>
         {notice && <p className="notice" role="status">{notice} <a href="#my-trips">My trips</a></p>}
         {shown.length ? <div className="ride-list">
-          {shown.map((trip) => <div key={trip.id} className="match-row">
-            <RideRow trip={trip} person={trip.name}>
-              {configured && <Button variant="outline" size="sm" onClick={() => { setPendingMatch(trip); open("request"); }}>Request contact</Button>}
-            </RideRow>
-            {configured && distanceKm(result.draft.point, trip.point) > 0 && <RoadTimes key={result.draft.id} draft={result.draft} match={trip} />}
-          </div>)}
+          {shown.map((trip) => <MatchRide
+            key={`${result.draft.id}:${trip.id}`}
+            draft={result.draft}
+            match={trip}
+            onRequest={configured ? () => { setPendingMatch(trip); open("request"); } : undefined}
+          />)}
         </div> : <p className="empty-message">No matching rides yet.</p>}
       </section>}
       {point && <TransitOptions point={point} direction={direction} date={date} time={time} />}

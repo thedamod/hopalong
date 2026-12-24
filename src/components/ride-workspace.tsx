@@ -11,13 +11,13 @@ import { endpoints, tripDate, tripTime, type Connection, type Trip, type Workspa
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
 
-export function RideRow({ trip, children, person, status }: { trip: Trip; children?: ReactNode; person?: string; status?: string }) {
+export function RideRow({ trip, children, person, status, detail }: { trip: Trip; children?: ReactNode; person?: string; status?: string; detail?: string }) {
   const [from, to] = endpoints(trip.direction, trip.point);
   return (
     <article className="ride-row">
       <div className="ride-route">
         <h3>{from.label}<span className="route-arrow" aria-label="to">→</span>{to.label}</h3>
-        {person && <p>{person}</p>}
+        {(person || detail) && <p>{[person, detail].filter(Boolean).join(" · ")}</p>}
       </div>
       <time className="ride-time" dateTime={trip.leavesAt}>{tripDate(trip.leavesAt)} · {tripTime(trip.leavesAt)}</time>
       {(status || children) && <div className="ride-actions">{status && <span>{status}</span>}{children}</div>}
