@@ -58,6 +58,13 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .nav-actions a { padding-block: 8px; font-size: 13px; color: var(--muted-foreground); }
 .nav-actions a:hover { color: var(--foreground); }
 .nav-account { height: 34px; font-size: 13px; }
+.about-content { max-width: 540px; display: grid; gap: 16px; }
+.about-content h1 { font-size: clamp(35px, 5vw, 49px); line-height: 1.05; letter-spacing: -.055em; font-weight: 570; }
+.about-content p, .about-content dd { color: var(--muted-foreground); font-size: 14px; }
+.about-content section { margin-top: 14px; }
+.about-content h2 { font-size: 20px; font-weight: 570; margin-bottom: 12px; }
+.about-content dl { display: grid; gap: 14px; }
+.about-content dt { font-weight: 550; }
 .main-content { padding-block: 33px 28px; }
 .trip-layout { display: grid; grid-template-columns: 330px minmax(0, 1fr); align-items: stretch; gap: 38px; scroll-margin-top: 16px; }
 .trip-form { min-width: 0; align-self: center; padding-block: 4px 12px; }
@@ -76,6 +83,12 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .inline-picker-actions button { color: var(--accent-text); cursor: pointer; font-size: 12px; padding-block: 4px; }
 .inline-picker-actions button:hover { text-decoration: underline; }
 .location-stack:has(.inline-picker) .swap-button { top: 30px; }
+.stop-editor { display: grid; gap: 5px; margin-top: 7px; min-width: 0; }
+.add-stop, .planned-stops button { width: fit-content; padding-block: 4px; color: var(--accent-text); font-size: 12px; cursor: pointer; }
+.add-stop:disabled { display: none; }
+.planned-stops { display: grid; gap: 4px; font-size: 13px; }
+.planned-stops li { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; overflow-wrap: anywhere; }
+.planned-stops button { flex: none; }
 
 .location-placeholder { color: var(--muted-foreground); }
 .pin-field { display: grid; gap: 7px; margin-top: 13px; }
@@ -127,6 +140,11 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .ride-actions > span { margin-right: 3px; color: var(--muted-foreground); font-size: 12px; }
 .match-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .match-row + .match-row { margin-top: 8px; }
+.match-stop-picker { display: grid; width: fit-content; max-width: 100%; gap: 4px; margin-top: 8px; color: var(--muted-foreground); font-size: 12px; }
+.match-stop-picker select { min-width: 0; max-width: 100%; border: 1px solid var(--input); border-radius: 8px; padding: 6px 8px; background: var(--muted); color: var(--foreground); }
+.request-stop { color: var(--foreground); font-size: 13px; }
+.ride-estimate-stops { display: grid; gap: 5px; color: var(--foreground); }
+.ride-estimate-stops small { color: var(--muted-foreground); }
 .workspace-sections { display: grid; gap: 26px; }
 .empty-message { color: var(--muted-foreground); font-size: 13px; padding-block: 8px; }
 .notice { color: var(--accent-text); font-size: 13px; margin: 10px 0; }

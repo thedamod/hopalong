@@ -11,6 +11,7 @@ export const MATCH_MINUTES = 30;
 export const MATCH_KM = 3;
 export const CAMPUS_TIME_ZONE = "Asia/Kolkata";
 export const DAYS_AHEAD = 30;
+export const MAX_STOPS = 4;
 
 export const pointSchema = z.object({
   label: z.string().trim().min(1).max(120),
@@ -23,13 +24,15 @@ export type Direction = "from-campus" | "to-campus";
 export const draftSchema = z.object({
   id: z.uuid(),
   point: pointSchema,
+  stops: z.array(pointSchema).max(MAX_STOPS).optional(),
   direction: z.enum(["from-campus", "to-campus"]),
   leavesAt: z.iso.datetime(),
 });
 export type Draft = z.infer<typeof draftSchema>;
 
-export type Trip = Draft & { cancelled: boolean; upcoming: boolean };
-export type Match = Trip & { name: string; minutes: number; km: number };
+export type Trip = Draft & { stops: Point[]; cancelled: boolean; upcoming: boolean };
+export type NearbyStop = { index: number; point: Point; km: number };
+export type Match = Trip & { name: string; minutes: number; nearby: NearbyStop[] };
 export type Connection = {
   id: string;
   name: string;
@@ -37,6 +40,7 @@ export type Connection = {
   incoming: boolean;
   status: "pending" | "accepted" | "declined";
   active: boolean;
+  meetingStop: Point | null;
 };
 export type Workspace = { trips: Trip[]; connections: Connection[] };
 
@@ -49,6 +53,21 @@ export function distanceKm(a: Point, b: Point) {
   const halfChord = Math.sin((b.lat - a.lat) * radians / 2) ** 2
     + Math.cos(a.lat * radians) * Math.cos(b.lat * radians) * Math.sin((b.lng - a.lng) * radians / 2) ** 2;
   return 12742 * Math.asin(Math.sqrt(Math.min(1, halfChord)));
+}
+
+export function findNearbyStops(origin: Point, ride: Pick<Trip, "point" | "stops">): NearbyStop[] {
+  return [ride.point, ...ride.stops]
+    .map((point, index) => ({ index, point, km: distanceKm(origin, point) }))
+    .filter(({ km }) => km <= MATCH_KM)
+    .sort((a, b) => a.km - b.km || a.index - b.index);
+}
+
+export function stopError(point: Point, endpoint: Point | null, otherStops: Point[]) {
+  if (distanceKm(point, CAMPUS) < 0.35) return "Choose a stop away from the campus gate.";
+  if ([...(endpoint ? [endpoint] : []), ...otherStops].some((other) => distanceKm(point, other) < 0.05)) {
+    return "This stop is already on the route.";
+  }
+  return null;
 }
 
 export function tripDate(value: string) {
@@ -66,8 +85,8 @@ export function localTripTime(value: Date) {
 export function exampleTrips(): Match[] {
   const base = Math.ceil(Date.now() / 1800000) * 1800000 + 3600000;
   return [
-    { id: "example-station", name: "Ananya S.", point: LANDMARKS[0], direction: "from-campus", leavesAt: new Date(base).toISOString() },
+    { id: "example-station", name: "Ananya S.", point: LANDMARKS[0], stops: [LANDMARKS[1]], direction: "from-campus", leavesAt: new Date(base).toISOString() },
     { id: "example-airport", name: "Rohan M.", point: LANDMARKS[2], direction: "from-campus", leavesAt: new Date(base + 7200000).toISOString() },
     { id: "example-bus", name: "Meera R.", point: LANDMARKS[1], direction: "to-campus", leavesAt: new Date(base + 10800000).toISOString() },
-  ].map((trip) => ({ ...trip, direction: trip.direction as Direction, cancelled: false, upcoming: true, minutes: 0, km: 0 }));
+  ].map((trip) => ({ ...trip, direction: trip.direction as Direction, stops: trip.stops ?? [], cancelled: false, upcoming: true, minutes: 0, nearby: [] }));
 }

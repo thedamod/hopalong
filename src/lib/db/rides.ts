@@ -1,8 +1,8 @@
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, ne, notExists, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, ne, notExists, or, sql, type SQLWrapper } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "./index";
 import { connection, profile, trip, user } from "./schema";
-import { CAMPUS, DAYS_AHEAD, distanceKm, MATCH_KM, MATCH_MINUTES, type Connection, type Draft, type Match, type Trip, type Workspace } from "../trips";
+import { CAMPUS, DAYS_AHEAD, distanceKm, findNearbyStops, MATCH_KM, MATCH_MINUTES, stopError, type Connection, type Draft, type Match, type Trip, type Workspace } from "../trips";
 
 const minutesMs = MATCH_MINUTES * 60000;
 const first = alias(trip, "first_trip");
@@ -12,6 +12,7 @@ function serialize(row: typeof trip.$inferSelect): Trip {
   return {
     id: row.id,
     point: { label: row.label, lat: row.lat, lng: row.lng },
+    stops: row.stops,
     direction: row.direction,
     leavesAt: row.leavesAt.toISOString(),
     cancelled: row.cancelledAt !== null,
@@ -46,10 +47,17 @@ export async function searchRides(userId: string, draft: Draft): Promise<Match[]
   const date = departure(draft);
   const originLat = draft.point.lat;
   const originLng = draft.point.lng;
-  const km = sql<number>`12742 * asin(sqrt(least(1, power(sin(radians(${trip.lat} - ${originLat}::float8) / 2), 2)
-    + cos(radians(${trip.lat})) * cos(radians(${originLat}::float8)) * power(sin(radians(${trip.lng} - ${originLng}::float8) / 2), 2))))`;
+  function distance(lat: SQLWrapper, lng: SQLWrapper) {
+    return sql`12742 * asin(sqrt(least(1, power(sin(radians(${lat} - ${originLat}::float8) / 2), 2)
+      + cos(radians(${lat})) * cos(radians(${originLat}::float8)) * power(sin(radians(${lng} - ${originLng}::float8) / 2), 2))))`;
+  }
+  const nearest = sql<number>`least(
+    ${distance(trip.lat, trip.lng)},
+    (select min(${distance(sql`(point->>'lat')::float8`, sql`(point->>'lng')::float8`)})
+      from jsonb_array_elements(${trip.stops}) as waypoint(point))
+  )`;
   const timeDelta = sql<number>`abs(extract(epoch from (${trip.leavesAt} - ${date.toISOString()}::timestamptz)))`;
-  const results = await db.select({ trip, name: user.name, km }).from(trip)
+  const results = await db.select({ trip, name: user.name }).from(trip)
     .innerJoin(user, eq(user.id, trip.userId))
     .where(and(
       eq(trip.direction, draft.direction),
@@ -58,35 +66,44 @@ export async function searchRides(userId: string, draft: Draft): Promise<Match[]
       gt(trip.leavesAt, new Date()),
       gte(trip.leavesAt, new Date(date.getTime() - minutesMs)),
       lte(trip.leavesAt, new Date(date.getTime() + minutesMs)),
-      lte(km, MATCH_KM),
+      lte(nearest, MATCH_KM),
       notExists(db.select({ id: connection.id }).from(connection).where(or(
         and(eq(connection.tripA, draft.id), eq(connection.tripB, trip.id)),
         and(eq(connection.tripB, draft.id), eq(connection.tripA, trip.id)),
       ))),
     ))
-    .orderBy(timeDelta, km, trip.id)
+    .orderBy(timeDelta, nearest, trip.id)
     .limit(30);
-  return results.map((row) => ({
-    ...serialize(row.trip),
-    name: row.name,
-    km: row.km,
-    minutes: Math.round(Math.abs(row.trip.leavesAt.getTime() - date.getTime()) / 60000),
-  }));
+  return results.flatMap((row) => {
+    const ride = serialize(row.trip);
+    const nearby = findNearbyStops(draft.point, ride);
+    return nearby.length ? [{
+      ...ride, nearby, name: row.name,
+      minutes: Math.round(Math.abs(row.trip.leavesAt.getTime() - date.getTime()) / 60000),
+    }] : [];
+  });
 }
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 async function insertTrip(tx: Transaction, userId: string, draft: Draft) {
   const leavesAt = departure(draft);
+  const stops = draft.stops ?? [];
+  for (const [index, stop] of stops.entries()) {
+    const error = stopError(stop, draft.point, stops.slice(0, index));
+    if (error) throw new RideError(error);
+  }
   const [created] = await tx.insert(trip).values({
     id: draft.id, userId, direction: draft.direction, leavesAt,
-    label: draft.point.label, lat: draft.point.lat, lng: draft.point.lng,
+    label: draft.point.label, lat: draft.point.lat, lng: draft.point.lng, stops,
   }).onConflictDoNothing().returning();
   if (created) return created;
   const [existing] = await tx.select().from(trip).where(and(eq(trip.id, draft.id), eq(trip.userId, userId)));
   if (!existing || existing.cancelledAt || existing.direction !== draft.direction ||
       existing.leavesAt.getTime() !== leavesAt.getTime() || existing.lat !== draft.point.lat ||
-      existing.lng !== draft.point.lng || existing.label !== draft.point.label) {
+      existing.lng !== draft.point.lng || existing.label !== draft.point.label ||
+      existing.stops.length !== stops.length || existing.stops.some((stop, index) =>
+        stop.label !== stops[index].label || stop.lat !== stops[index].lat || stop.lng !== stops[index].lng)) {
     throw new RideError("This trip has changed. Update the form and try again.");
   }
   return existing;
@@ -100,7 +117,7 @@ function stillUpcoming(row: typeof trip.$inferSelect) {
   return !row.cancelledAt && row.leavesAt.getTime() > Date.now();
 }
 
-export async function requestRide(userId: string, draft: Draft, targetId: string) {
+export async function requestRide(userId: string, draft: Draft, targetId: string, stopIndex: number) {
   return db.transaction(async (tx) => {
     const own = await insertTrip(tx, userId, draft);
     const [tripA, tripB] = [own.id, targetId].sort();
@@ -109,11 +126,17 @@ export async function requestRide(userId: string, draft: Draft, targetId: string
     const target = locked.find((row) => row.id === targetId);
     if (!source || !target || target.userId === userId || !stillUpcoming(source) || !stillUpcoming(target) ||
         source.direction !== target.direction || Math.abs(target.leavesAt.getTime() - source.leavesAt.getTime()) > minutesMs ||
-        distanceKm(serialize(source).point, serialize(target).point) > MATCH_KM) {
+        !findNearbyStops(serialize(source).point, serialize(target)).some((stop) => stop.index === stopIndex)) {
       throw new RideError("That trip is no longer a match. Refresh the results and try again.");
     }
-    await tx.insert(connection).values({ tripA, tripB, requesterId: userId })
-      .onConflictDoNothing({ target: [connection.tripA, connection.tripB] });
+    const [inserted] = await tx.insert(connection).values({ tripA, tripB, requesterId: userId, stopIndex })
+      .onConflictDoNothing({ target: [connection.tripA, connection.tripB] }).returning({ id: connection.id });
+    if (!inserted) {
+      const [existing] = await tx.select().from(connection).where(and(eq(connection.tripA, tripA), eq(connection.tripB, tripB)));
+      if (existing?.requesterId !== userId || existing.stopIndex !== stopIndex) {
+        throw new RideError("A request already exists for this ride.");
+      }
+    }
   });
 }
 
@@ -142,14 +165,18 @@ export async function listWorkspace(userId: string): Promise<Workspace> {
   ]);
   return {
     trips: trips.map(serialize),
-    connections: connections.map((row): Connection => ({
-      id: row.connection.id,
-      name: row.name,
-      trip: serialize(row.first.userId === userId ? row.second : row.first),
-      incoming: row.connection.requesterId !== userId,
-      status: row.connection.status,
-      active: stillUpcoming(row.first) && stillUpcoming(row.second),
-    })),
+    connections: connections.map((row): Connection => {
+      const host = serialize(row.first.userId === row.connection.requesterId ? row.second : row.first);
+      return {
+        id: row.connection.id,
+        name: row.name,
+        trip: serialize(row.first.userId === userId ? row.second : row.first),
+        incoming: row.connection.requesterId !== userId,
+        status: row.connection.status,
+        active: stillUpcoming(row.first) && stillUpcoming(row.second),
+        meetingStop: [host.point, ...host.stops][row.connection.stopIndex] ?? null,
+      };
+    }),
   };
 }
 

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
-import { check, doublePrecision, index, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { check, doublePrecision, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import type { Point } from "../trips";
 import { user } from "./auth-schema";
 
 export * from "./auth-schema";
@@ -19,6 +20,7 @@ export const trip = pgTable("trip", {
   label: text().notNull(),
   lat: doublePrecision().notNull(),
   lng: doublePrecision().notNull(),
+  stops: jsonb().$type<Point[]>().notNull().default([]),
   leavesAt: timestamp("leaves_at", { withTimezone: true }).notNull(),
   cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
 }, (table) => [
@@ -32,6 +34,7 @@ export const connection = pgTable("ride_connection", {
   tripA: uuid("trip_a").notNull().references(() => trip.id, { onDelete: "cascade" }),
   tripB: uuid("trip_b").notNull().references(() => trip.id, { onDelete: "cascade" }),
   requesterId: text("requester_id").notNull().references(() => profile.userId, { onDelete: "cascade" }),
+  stopIndex: integer("stop_index").notNull().default(0),
   status: connectionStatus().notNull().default("pending"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [

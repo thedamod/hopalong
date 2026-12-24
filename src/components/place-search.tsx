@@ -7,7 +7,7 @@ import { Combobox, ComboboxInput, ComboboxItem, ComboboxList } from "./ui/combob
 type Place = Point & { detail: string };
 type SearchResult = { query: string; places: Place[]; failed: boolean };
 
-export function PlaceSearch({ label, onSelect, children }: { label: string; onSelect: (point: Point) => void; children: ReactNode }) {
+export function PlaceSearch({ label, onSelect, children }: { label: string; onSelect: (point: Point) => void; children?: ReactNode }) {
   const [input, setInput] = useState("");
   const [result, setResult] = useState<SearchResult>();
   const query = input.trim().replace(/\s+/g, " ");
@@ -50,7 +50,7 @@ export function PlaceSearch({ label, onSelect, children }: { label: string; onSe
   }, [query]);
 
   const status = !query ? "" : query.length < 3 ? "Type at least 3 characters." : !current ? "Searching places…"
-    : current.failed ? "Place search is unavailable. Try again or choose on the map."
+    : current.failed ? "Place search is unavailable. Try again."
       : !places.length ? "No matching places." : "";
 
   return (

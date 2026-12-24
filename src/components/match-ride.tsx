@@ -3,7 +3,7 @@
 import { useId, useState } from "react";
 import { estimateRide } from "@/app/ride-actions";
 import type { RoadTimes as Durations } from "@/lib/road-estimates";
-import { CAMPUS, type Draft, type Match } from "@/lib/trips";
+import { CAMPUS, type Draft, type Match, type NearbyStop } from "@/lib/trips";
 import { RideRow } from "./ride-workspace";
 import { Button } from "./ui/button";
 
@@ -62,12 +62,21 @@ function DriveDiagram({ draft, match, data }: { draft: Draft; match: Match; data
   );
 }
 
-export function MatchRide({ draft, match, onRequest }: { draft: Draft; match: Match; onRequest?: () => void }) {
+type Estimate = Extract<Awaited<ReturnType<typeof estimateRide>>, { ok: true }>["value"];
+
+function stopDistance(km: number) {
+  if (km === 0) return "Same location";
+  return km < 1 ? `${Math.max(1, Math.round(km * 1000))} m away` : `${km.toFixed(1)} km away`;
+}
+
+export function MatchRide({ draft, match, onRequest }: { draft: Draft; match: Match; onRequest?: (stop: NearbyStop) => void }) {
   const timesId = useId();
-  const [data, setData] = useState<Durations | null>();
+  const [selectedIndex, setSelectedIndex] = useState(match.nearby[0].index);
+  const selected = match.nearby.find((stop) => stop.index === selectedIndex) ?? match.nearby[0];
+  const [data, setData] = useState<Estimate>();
   const [busy, setBusy] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const hasDriveTimes = Boolean(onRequest) && match.km > 0;
+  const hasDriveTimes = Boolean(onRequest) && (selected.km > 0 || match.stops.length > 0);
 
   async function load() {
     if (data) {
@@ -77,7 +86,7 @@ export function MatchRide({ draft, match, onRequest }: { draft: Draft; match: Ma
     setBusy(true);
     setExpanded(true);
     try {
-      const result = await estimateRide(draft, match.id);
+      const result = await estimateRide(draft, match.id, selected.index);
       setData(result.ok ? result.value : null);
     } catch {
       setData(null);
@@ -87,22 +96,41 @@ export function MatchRide({ draft, match, onRequest }: { draft: Draft; match: Ma
   }
 
   const timeDifference = match.minutes === 0 ? "Same departure" : `${match.minutes} min apart`;
-  const distance = match.km === 0 ? "Same stop"
-    : match.km < 0.1 ? `${Math.max(1, Math.round(match.km * 1000))} m between stops`
-      : `${match.km.toFixed(1)} km between stops`;
+  const stopLabel = draft.direction === "to-campus" ? "Pickup" : "Drop-off";
 
   return (
     <div className="match-row">
-      <RideRow trip={match} person={match.name} detail={`${timeDifference} · ${distance}`}>
+      <RideRow trip={match} person={match.name} detail={`${timeDifference} · ${stopDistance(selected.km)}`} extra={
+        match.nearby.length > 1 ? <label className="match-stop-picker">
+          <span>{stopLabel}</span>
+          <select value={selected.index} disabled={busy} onChange={(event) => {
+            setSelectedIndex(Number(event.target.value));
+            setData(undefined);
+            setExpanded(false);
+          }}>
+            {match.nearby.map((stop) => <option key={stop.index} value={stop.index}>{stop.point.label} · {stopDistance(stop.km)}</option>)}
+          </select>
+        </label> : selected.index > 0 && <p>{stopLabel} · {selected.point.label}</p>
+      }>
         {hasDriveTimes && (
           <Button size="sm" variant="outline" disabled={busy} aria-expanded={expanded && !busy} aria-controls={timesId} onClick={() => void load()}>
             {busy ? "Checking drive times…" : data === null ? "Retry drive times" : expanded ? "Hide drive times" : "Drive times"}
           </Button>
         )}
-        {onRequest && <Button size="sm" variant="outline" onClick={onRequest}>Request contact</Button>}
+        {onRequest && <Button size="sm" variant="outline" onClick={() => onRequest(selected)}>Request contact</Button>}
       </RideRow>
       {hasDriveTimes && <div id={timesId} className="road-times" hidden={!expanded || busy}>
-        {data ? <DriveDiagram draft={draft} match={match} data={data} /> : data === null && <p role="status">Road estimates are unavailable.</p>}
+        {data?.kind === "comparison" && <DriveDiagram draft={draft} match={match} data={data.data} />}
+        {data?.kind === "itinerary" && <>
+          <h4>Estimated drive · {minutes(data.total)}</h4>
+          <ol className="ride-estimate-stops">
+            {data.places.map((place, index) => <li key={index}>{place}
+              {index < data.legs.length && <small> · {minutes(data.legs[index])} to {data.places[index + 1]}</small>}
+            </li>)}
+          </ol>
+          <small className="road-attribution"><a href="https://project-osrm.org/" target="_blank" rel="noreferrer">OSRM estimates</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a></small>
+        </>}
+        {data === null && <p role="status">Road estimates are unavailable.</p>}
       </div>}
     </div>
   );

@@ -11,13 +11,15 @@ import { endpoints, tripDate, tripTime, type Connection, type Trip, type Workspa
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
 
-export function RideRow({ trip, children, person, status, detail }: { trip: Trip; children?: ReactNode; person?: string; status?: string; detail?: string }) {
+export function RideRow({ trip, children, person, status, detail, extra }: { trip: Trip; children?: ReactNode; person?: string; status?: string; detail?: string; extra?: ReactNode }) {
   const [from, to] = endpoints(trip.direction, trip.point);
   return (
     <article className="ride-row">
       <div className="ride-route">
         <h3>{from.label}<span className="route-arrow" aria-label="to">→</span>{to.label}</h3>
+        {trip.stops.length > 0 && <p>Via {trip.stops.map((stop) => stop.label).join(" → ")}</p>}
         {(person || detail) && <p>{[person, detail].filter(Boolean).join(" · ")}</p>}
+        {extra}
       </div>
       <time className="ride-time" dateTime={trip.leavesAt}>{tripDate(trip.leavesAt)} · {tripTime(trip.leavesAt)}</time>
       {(status || children) && <div className="ride-actions">{status && <span>{status}</span>}{children}</div>}
@@ -102,7 +104,8 @@ export function RideWorkspace({ userId, queryClient, onUseTrip }: { userId: stri
         <div className="ride-list">
           {connections.map((item) => {
             const status = !item.active ? "Trip closed" : item.status === "accepted" ? "Connected" : item.status === "declined" ? "Declined" : item.incoming ? "Incoming request" : "Awaiting approval";
-            return <RideRow key={item.id} trip={item.trip} person={item.name} status={status}>
+            return <RideRow key={item.id} trip={item.trip} person={item.name} status={status}
+              detail={item.meetingStop ? `${item.trip.direction === "to-campus" ? "Pickup" : "Drop-off"} · ${item.meetingStop.label}` : undefined}>
               {item.active && item.status === "pending" && item.incoming && <>
                 <Button size="sm" variant="ghost" disabled={busy} onClick={() => void mutate(() => answerRide(item.id, "declined"))}>Decline</Button>
                 <Button size="sm" disabled={busy} onClick={() => void mutate(() => answerRide(item.id, "accepted"))}>Accept & share</Button>

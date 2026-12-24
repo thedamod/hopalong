@@ -3,12 +3,13 @@
 import {
   ArrowDownUp, BusFront, ChevronDown,
 } from "lucide-react";
+import Link from "next/link";
 import { QueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { connectRide, findRides, postRide, updatePhone } from "@/app/ride-actions";
 import { authClient } from "@/lib/auth-client";
-import { CAMPUS, DAYS_AHEAD, MATCH_KM, MATCH_MINUTES, distanceKm, localTripTime, type Direction, type Draft, type Match, type Point, type Trip } from "@/lib/trips";
+import { CAMPUS, DAYS_AHEAD, MATCH_KM, MATCH_MINUTES, MAX_STOPS, distanceKm, findNearbyStops, localTripTime, stopError, type Direction, type Draft, type Match, type NearbyStop, type Point, type Trip } from "@/lib/trips";
 import { PlaceSearch } from "./place-search";
 import { RideWorkspace, SignOutButton } from "./ride-workspace";
 import { MatchRide } from "./match-ride";
@@ -35,12 +36,13 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
   const [workspaceClient] = useState(() => new QueryClient());
   const [direction, setDirection] = useState<Direction>("from-campus");
   const [point, setPoint] = useState<Point | null>(null);
+  const [stops, setStops] = useState<Point[]>([]);
   const [date, setDate] = useState(suggestedDate.slice(0, 10));
   const [time, setTime] = useState(suggestedDate.slice(11, 16));
   const [modal, setModal] = useState<Modal>(user && !user.phone || failedSignIn ? "account" : null);
   const [phone, setPhone] = useState(user?.phone ?? "");
   const [onboarded, setOnboarded] = useState(Boolean(user?.phone));
-  const [editing, setEditing] = useState<Endpoint | null>(null);
+  const [editing, setEditing] = useState<Endpoint | "stop" | null>(null);
   const [pinSide, setPinSide] = useState<Endpoint | null>(null);
   const [manualPin, setManualPin] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -48,9 +50,10 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
   const [dialogError, setDialogError] = useState(failedSignIn ? "Google sign-in didn’t finish. Try signing in again." : "");
   const [notice, setNotice] = useState("");
   const [result, setResult] = useState<{ draft: Draft; rides: Match[]; posted: boolean } | null>(null);
-  const [pendingMatch, setPendingMatch] = useState<Match | null>(null);
+  const [pendingMatch, setPendingMatch] = useState<{ match: Match; stop: NearbyStop } | null>(null);
   const pickupTrigger = useRef<HTMLButtonElement>(null);
   const dropOffTrigger = useRef<HTMLButtonElement>(null);
+  const stopTrigger = useRef<HTMLButtonElement>(null);
   const results = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -60,9 +63,10 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
       if (!saved) return;
       sessionStorage.removeItem("hopalong:trip-draft");
       try {
-        const draft = JSON.parse(saved) as { direction: Direction; point: Point | null; date: string; time: string };
+        const draft = JSON.parse(saved) as { direction: Direction; point: Point | null; stops?: Point[]; date: string; time: string };
         setDirection(draft.direction);
         setPoint(draft.point);
+        setStops(draft.stops ?? []);
         setManualPin(draft.point?.label === "Pinned location");
         setDate(draft.date);
         setTime(draft.time);
@@ -73,9 +77,9 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
 
   useEffect(() => {
     if (!editing) return;
-    const trigger = editing === "pickup" ? pickupTrigger : dropOffTrigger;
+    const trigger = editing === "stop" ? stopTrigger : editing === "pickup" ? pickupTrigger : dropOffTrigger;
     function dismissOutside(event: MouseEvent) {
-      if (event.target instanceof Node && !trigger.current?.closest(".location-row")?.contains(event.target)) {
+      if (event.target instanceof Node && !trigger.current?.closest("[data-place-editor]")?.contains(event.target)) {
         setEditing((current) => current === editing ? null : current);
       }
     }
@@ -97,6 +101,7 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
   const outsideSide: Endpoint = direction === "from-campus" ? "drop-off" : "pickup";
 
   function choosePoint(value: Point, side: Endpoint, fromMap = false) {
+    if (side !== outsideSide) setStops((current) => [...current].reverse());
     setDirection(side === "pickup" ? "to-campus" : "from-campus");
     setPoint(value);
     setManualPin(fromMap);
@@ -106,6 +111,7 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
   }
 
   function selectCampus(side: Endpoint) {
+    if (side === outsideSide) setStops((current) => [...current].reverse());
     setDirection(side === "pickup" ? "from-campus" : "to-campus");
     setEditing(null);
     invalidate();
@@ -139,7 +145,11 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
       return null;
     }
     if (!point.label.trim()) { setError("Add a name for your pinned location."); return null; }
-    return { id: crypto.randomUUID(), point: { ...point, label: point.label.trim() }, direction, leavesAt: value.toISOString() };
+    for (const [index, stop] of stops.entries()) {
+      const issue = stopError(stop, point, stops.slice(0, index));
+      if (issue) { setError(issue); return null; }
+    }
+    return { id: crypto.randomUUID(), point: { ...point, label: point.label.trim() }, stops, direction, leavesAt: value.toISOString() };
   }
 
   async function search(draft: Draft, posted = false) {
@@ -153,9 +163,9 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
         setResult({ draft, rides: response.value, posted });
       } else {
         const rides = examples.flatMap((example) => {
-          const km = distanceKm(draft.point, example.point);
+          const nearby = findNearbyStops(draft.point, example);
           const minutes = Math.abs(Date.parse(draft.leavesAt) - Date.parse(example.leavesAt)) / 60000;
-          return draft.direction === example.direction && km <= MATCH_KM && minutes <= MATCH_MINUTES ? [{ ...example, km, minutes: Math.round(minutes) }] : [];
+          return draft.direction === example.direction && nearby.length && minutes <= MATCH_MINUTES ? [{ ...example, nearby, minutes: Math.round(minutes) }] : [];
         });
         setResult({ draft, rides, posted });
       }
@@ -177,6 +187,7 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
     const local = localTripTime(new Date(trip.leavesAt));
     setDirection(trip.direction);
     setPoint(trip.point);
+    setStops(trip.stops);
     setManualPin(trip.point.label === "Pinned location");
     setDate(local.slice(0, 10));
     setTime(local.slice(11, 16));
@@ -204,11 +215,12 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
     setDialogError("");
     setBusy(true);
     try {
-      const response = await connectRide(result.draft, pendingMatch.id);
+      const { match, stop } = pendingMatch;
+      const response = await connectRide(result.draft, match.id, stop.index);
       if (!response.ok) { setDialogError(response.error); return; }
-      setResult({ ...result, posted: true, rides: result.rides.filter((trip) => trip.id !== pendingMatch.id) });
+      setResult({ ...result, posted: true, rides: result.rides.filter((trip) => trip.id !== match.id) });
       open(null);
-      setNotice(`Request sent to ${pendingMatch.name}.`);
+      setNotice(`Request sent to ${match.name}.`);
       void workspaceClient.invalidateQueries();
     } catch { setDialogError("Could not send the request. Try again."); } finally { setBusy(false); }
   }
@@ -217,7 +229,7 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
     setBusy(true);
     setDialogError("");
     try {
-      sessionStorage.setItem("hopalong:trip-draft", JSON.stringify({ direction, point, date, time }));
+      sessionStorage.setItem("hopalong:trip-draft", JSON.stringify({ direction, point, stops, date, time }));
       const response = await authClient.signIn.social({ provider: "google", callbackURL: "/", errorCallbackURL: "/?signin=failed" });
       if (response.error) setDialogError(response.error.message ?? "Could not start Google sign-in.");
     } catch { setDialogError("Could not start Google sign-in. Try again."); } finally { setBusy(false); }
@@ -244,7 +256,7 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
     const open = editing === side;
     const trigger = side === "pickup" ? pickupTrigger : dropOffTrigger;
     return (
-      <div className="location-row" onKeyDown={(event) => {
+      <div className="location-row" data-place-editor onKeyDown={(event) => {
         if (event.key !== "Escape" || !open) return;
         setEditing(null);
         trigger.current?.focus();
@@ -280,7 +292,8 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
     <header className="site-header">
       <div className="site-nav shell">
         <strong className="brand">HopAlong</strong>
-        <nav className="nav-actions" aria-label="Account navigation">
+        <nav className="nav-actions" aria-label="Main navigation">
+          <Link href="/about">About</Link>
           {user && onboarded && <a href="#my-trips">My rides</a>}
           <Button variant="outline" className="nav-account" onClick={() => open("account")}>{user ? "Account" : "Sign in"}</Button>
         </nav>
@@ -295,6 +308,7 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
             {locationControl("drop-off")}
             <Button variant="outline" size="icon" className="swap-button" type="button" aria-label="Swap pickup and drop-off" title="Swap pickup and drop-off" onClick={() => {
               setDirection(direction === "from-campus" ? "to-campus" : "from-campus");
+              setStops((current) => [...current].reverse());
               setEditing(null);
               setPinSide(null);
               invalidate();
@@ -304,6 +318,35 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
             <span className="field-label">Location name</span>
             <Input defaultValue={point.label === "Pinned location" ? "" : point.label} maxLength={120} placeholder="e.g. Station entrance" onBlur={(event) => { if (event.target.value.trim()) choosePoint({ ...point, label: event.target.value.trim() }, outsideSide, true); }} />
           </label>}
+          <div className="stop-editor" data-place-editor onKeyDown={(event) => {
+            if (event.key === "Escape" && editing === "stop") {
+              setEditing(null);
+              stopTrigger.current?.focus();
+            }
+          }}>
+            {stops.length > 0 && <ol className="planned-stops" aria-label="Stops in travel order">
+              {stops.map((stop, index) => <li key={`${stop.lat},${stop.lng}`}>
+                <span>{index + 1}. {stop.label}</span>
+                <button type="button" aria-label={`Remove ${stop.label}`} onClick={() => {
+                  setStops((current) => current.filter((_, item) => item !== index));
+                  invalidate();
+                }}>Remove</button>
+              </li>)}
+            </ol>}
+            <button ref={stopTrigger} type="button" className="add-stop" disabled={stops.length >= MAX_STOPS} aria-expanded={editing === "stop"} onClick={() => {
+              setEditing(editing === "stop" ? null : "stop");
+              setPinSide(null);
+              setError("");
+            }}>Add stop</button>
+            {editing === "stop" && <PlaceSearch label="Search for a stop" onSelect={(value) => {
+              const issue = stopError(value, point, stops);
+              if (issue) { setError(issue); return; }
+              setStops((current) => [...current, value]);
+              setEditing(null);
+              invalidate();
+              stopTrigger.current?.focus();
+            }} />}
+          </div>
           <div className="schedule-row">
             <label><span className="field-label">Date</span><Input required type="date" aria-label="Departure date" min={today} max={dateLimit} value={date} onChange={(event) => { setDate(event.target.value); invalidate(); }} /></label>
             <label><span className="field-label">Time (IST)</span><Input required type="time" aria-label="Departure time" value={time} onChange={(event) => { setTime(event.target.value); invalidate(); }} /></label>
@@ -343,7 +386,7 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
             key={`${result.draft.id}:${trip.id}`}
             draft={result.draft}
             match={trip}
-            onRequest={configured ? () => { setPendingMatch(trip); open("request"); } : undefined}
+            onRequest={configured ? (stop) => { setPendingMatch({ match: trip, stop }); open("request"); } : undefined}
           />)}
         </div> : <p className="empty-message">No matching rides yet.</p>}
       </section>}
@@ -366,9 +409,10 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
             : <p className="dialog-note">Google sign-in is unavailable in this demo.</p>}
         </>}
         {modal === "request" && <>
-          <DialogHeader><DialogTitle>Connect with {pendingMatch?.name}</DialogTitle>
+          <DialogHeader><DialogTitle>Connect with {pendingMatch?.match.name}</DialogTitle>
             <DialogDescription>{result?.posted ? "We’ll send a connection request." : "We’ll post your trip and send a connection request."} Your numbers are shared when they accept.</DialogDescription></DialogHeader>
           {dialogError && <p className="inline-error" role="alert">{dialogError}</p>}
+          {pendingMatch && <p className="request-stop">{result?.draft.direction === "to-campus" ? "Pickup" : "Drop-off"} · {pendingMatch.stop.point.label}</p>}
           <DialogFooter><Button variant="outline" disabled={busy} onClick={() => open(null)}>Go back</Button>
             <Button disabled={busy} onClick={() => void confirmRequest()}>{busy ? "Sending…" : "Send request"}</Button></DialogFooter>
         </>}

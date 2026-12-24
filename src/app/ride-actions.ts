@@ -4,8 +4,8 @@ import { parsePhoneNumberFromString } from "libphonenumber-js/max";
 import { z } from "zod";
 import { currentUser } from "@/lib/auth";
 import { cancelRide, decideRide, publishRide, readContact, requestRide, RideError, riderPhone, savePhone, searchRides } from "@/lib/db/rides";
-import { roadEstimates } from "@/lib/road-estimates";
-import { draftSchema, type Draft } from "@/lib/trips";
+import { itineraryEstimates, roadEstimates } from "@/lib/road-estimates";
+import { CAMPUS, draftSchema, MAX_STOPS, type Draft } from "@/lib/trips";
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -37,13 +37,23 @@ export async function findRides(draft: Draft) {
   return run((userId) => searchRides(userId, draftSchema.parse(draft)));
 }
 
-export async function estimateRide(draft: Draft, targetId: string) {
+export async function estimateRide(draft: Draft, targetId: string, stopIndex = 0) {
   return run(async (userId) => {
     const trip = draftSchema.parse(draft);
     const id = z.uuid().parse(targetId);
     const match = (await searchRides(userId, trip)).find((ride) => ride.id === id);
-    if (!match) throw new RideError("That trip is no longer a match.");
-    return roadEstimates(trip.direction, trip.point, match.point);
+    const selected = match?.nearby.find((stop) => stop.index === stopIndex);
+    if (!match || !selected) throw new RideError("That stop is no longer a match.");
+    if (match.stops.length || trip.stops?.length) {
+      const offCampus = [match.point, ...match.stops];
+      const route = trip.direction === "to-campus"
+        ? [...offCampus.slice(stopIndex), CAMPUS]
+        : [CAMPUS, ...(stopIndex === 0 ? [...match.stops, match.point] : match.stops.slice(0, stopIndex))];
+      const data = await itineraryEstimates(route);
+      return data && { kind: "itinerary" as const, places: route.map((point) => point.label), ...data };
+    }
+    const data = await roadEstimates(trip.direction, trip.point, selected.point);
+    return data && { kind: "comparison" as const, data };
   });
 }
 
@@ -51,8 +61,8 @@ export async function postRide(draft: Draft) {
   return run((userId) => publishRide(userId, draftSchema.parse(draft)));
 }
 
-export async function connectRide(draft: Draft, targetId: string) {
-  return run((userId) => requestRide(userId, draftSchema.parse(draft), z.uuid().parse(targetId)));
+export async function connectRide(draft: Draft, targetId: string, stopIndex = 0) {
+  return run((userId) => requestRide(userId, draftSchema.parse(draft), z.uuid().parse(targetId), z.int().min(0).max(MAX_STOPS).parse(stopIndex)));
 }
 
 export async function removeRide(id: string) {
