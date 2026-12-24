@@ -30,6 +30,14 @@ After Google sign-in, the rider adds their phone number. A rider can post a trip
 
 The Drizzle migrations provision the new schema. Existing Supabase users and posts are not imported.
 
+The inline picker supports both endpoints. Choosing an off-campus location in the campus field moves BITS Hyderabad to the opposite end of the trip. Nearby matches can request OSRM driving times between the two off-campus stops, for each rider's direct journey, and for the shared journey in both stop orders. Estimates use road distances and default speeds without live traffic or pickup waiting time. Local development uses the rate-limited FOSSGIS demo. Set `OSRM_URL` to a car routing service you operate or have permission to use for production. The requested coordinates are sent to that service when the rider clicks **Drive times**.
+
+## Public transport
+
+The planner uses published [TGSRTC bus GTFS](https://mobilitydatabase.org/feeds/gtfs/mdb-3361) and [Hyderabad Metro Rail GTFS](https://mobilitydatabase.org/feeds/gtfs/mdb-2457) schedules. It searches nearby stops and up to one transfer around the selected departure time. Walking access and transfer times are estimated from stop coordinates. The bundled archives were published in February 2026 for buses and April 2025 for metro. The campus bus uses the [BITS published 212 departures](https://www.bits-pilani.ac.in/hyderabad/campus-visit/) because the GTFS campus trips have implausible durations. The campus timetable supplies departure times only. Metro connections after the campus bus need a departure check at the station. No real-time delay or cancellation data is used.
+
+Download replacement GTFS archives from the sources above and run `python scripts/import-transit.py bus.zip metro.zip` to update the bundled schedule. Contains data provided by Hyderabad Metro Rail Ltd.
+
 ## Map data
 
 The map renders [OpenFreeMap](https://openfreemap.org/) vector tiles with MapLibre GL and Leaflet. It needs no API key or billing account. The integration follows the approach in the MIT-licensed [shadcn-map](https://github.com/tonghohin/shadcn-map/tree/47c8e9b) component, with the app’s existing shadcn/ui controls.

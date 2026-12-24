@@ -7,7 +7,7 @@ import { Input } from "./ui/input";
 type Place = Point & { detail: string };
 type SearchResult = { query: string; places: Place[]; failed: boolean };
 
-export function PlaceSearch({ onSelect }: { onSelect: (point: Point) => void }) {
+export function PlaceSearch({ label, onSelect }: { label: string; onSelect: (point: Point) => void }) {
   const [input, setInput] = useState("");
   const [active, setActive] = useState(-1);
   const [result, setResult] = useState<SearchResult>();
@@ -61,15 +61,19 @@ export function PlaceSearch({ onSelect }: { onSelect: (point: Point) => void }) 
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (!places.length || event.nativeEvent.isComposing) return;
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      const place = places[active] ?? (query ? places[0] : undefined);
+      if (place) select(place);
+      return;
+    }
+    if (!places.length) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       setActive((index) => event.key === "ArrowDown"
         ? (index + 1) % places.length
         : index <= 0 ? places.length - 1 : index - 1);
-    } else if (event.key === "Enter" && (active >= 0 || query)) {
-      event.preventDefault();
-      select(places[active] ?? places[0]);
     }
   }
 
@@ -82,7 +86,8 @@ export function PlaceSearch({ onSelect }: { onSelect: (point: Point) => void }) 
       <Input
         type="search"
         role="combobox"
-        aria-label="Search places"
+        aria-label={label}
+        autoFocus
         aria-autocomplete="list"
         aria-expanded={places.length > 0}
         aria-controls={listId}

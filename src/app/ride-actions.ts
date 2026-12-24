@@ -4,6 +4,7 @@ import { parsePhoneNumberFromString } from "libphonenumber-js/max";
 import { z } from "zod";
 import { currentUser } from "@/lib/auth";
 import { cancelRide, decideRide, publishRide, readContact, requestRide, RideError, riderPhone, savePhone, searchRides } from "@/lib/db/rides";
+import { roadEstimates } from "@/lib/road-estimates";
 import { draftSchema, type Draft } from "@/lib/trips";
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -34,6 +35,16 @@ export async function updatePhone(value: string) {
 
 export async function findRides(draft: Draft) {
   return run((userId) => searchRides(userId, draftSchema.parse(draft)));
+}
+
+export async function estimateRide(draft: Draft, targetId: string) {
+  return run(async (userId) => {
+    const trip = draftSchema.parse(draft);
+    const id = z.uuid().parse(targetId);
+    const match = (await searchRides(userId, trip)).find((ride) => ride.id === id);
+    if (!match) throw new RideError("That trip is no longer a match.");
+    return roadEstimates(trip.direction, trip.point, match.point);
+  });
 }
 
 export async function postRide(draft: Draft) {

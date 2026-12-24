@@ -10,12 +10,15 @@ import { authClient } from "@/lib/auth-client";
 import { CAMPUS, DAYS_AHEAD, MATCH_KM, MATCH_MINUTES, distanceKm, localTripTime, type Direction, type Draft, type Match, type Point, type Trip } from "@/lib/trips";
 import { PlaceSearch } from "./place-search";
 import { RideRow, RideWorkspace, SignOutButton } from "./ride-workspace";
+import { RoadTimes } from "./road-times";
+import { TransitOptions } from "./transit-options";
 import { TripMap } from "./trip-map";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
 import { Input } from "./ui/input";
 
-type Modal = "account" | "location" | "request" | null;
+type Modal = "account" | "request" | null;
+type Endpoint = "pickup" | "drop-off";
 type Props = {
   user: { id: string; name: string; email: string; phone: string | null } | null;
   configured: boolean;
@@ -35,7 +38,8 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
   const [modal, setModal] = useState<Modal>(user && !user.phone || failedSignIn ? "account" : null);
   const [phone, setPhone] = useState(user?.phone ?? "");
   const [onboarded, setOnboarded] = useState(Boolean(user?.phone));
-  const [picking, setPicking] = useState(false);
+  const [editing, setEditing] = useState<Endpoint | null>(null);
+  const [pinSide, setPinSide] = useState<Endpoint | null>(null);
   const [manualPin, setManualPin] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -74,17 +78,26 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
     setNotice("");
   }
 
-  function choosePoint(value: Point, fromMap = false) {
+  const outsideSide: Endpoint = direction === "from-campus" ? "drop-off" : "pickup";
+
+  function choosePoint(value: Point, side: Endpoint, fromMap = false) {
+    setDirection(side === "pickup" ? "to-campus" : "from-campus");
     setPoint(value);
     setManualPin(fromMap);
-    setPicking(false);
+    setPinSide(null);
+    setEditing(null);
     invalidate();
-    if (modal === "location") open(null);
   }
 
-  function pickOnMap() {
-    open(null);
-    setPicking(true);
+  function selectCampus(side: Endpoint) {
+    setDirection(side === "pickup" ? "from-campus" : "to-campus");
+    setEditing(null);
+    invalidate();
+  }
+
+  function pickOnMap(side: Endpoint) {
+    setEditing(null);
+    setPinSide(side);
     requestAnimationFrame(() => {
       const map = document.getElementById("map-panel");
       if (map && window.matchMedia("(max-width: 760px)").matches) map.scrollIntoView({ block: "nearest" });
@@ -151,7 +164,8 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
     setManualPin(trip.point.label === "Pinned location");
     setDate(local.slice(0, 10));
     setTime(local.slice(11, 16));
-    setPicking(false);
+    setPinSide(null);
+    setEditing(null);
     document.getElementById("plan")?.scrollIntoView({ block: "start" });
     void search(trip, true);
   }
@@ -206,10 +220,33 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
   }
 
   const shown = result?.rides ?? [];
-  const placeControl = <button type="button" className="location-value" aria-label={`${direction === "from-campus" ? "Drop-off" : "Pickup"}: ${point?.label ?? "Choose a location"}`} onClick={() => open("location")}>
-    <span className={point ? "" : "location-placeholder"}>{point?.label ?? "Choose a location"}</span><ChevronDown size={15} />
-  </button>;
-  const campusControl = <span className="location-value">{CAMPUS.label}</span>;
+  function locationControl(side: Endpoint) {
+    const label = side === "pickup" ? "Pickup" : "Drop-off";
+    const value = side === outsideSide ? point?.label : CAMPUS.label;
+    const open = editing === side;
+    return (
+      <div className="location-row" onKeyDown={(event) => { if (event.key === "Escape") setEditing(null); }}>
+        <button
+          type="button"
+          className="location-trigger"
+          aria-label={`${label}: ${value ?? "Choose a location"}`}
+          aria-expanded={open}
+          aria-controls={open ? `location-${side}` : undefined}
+          onClick={() => { setEditing(open ? null : side); setPinSide(null); }}
+        >
+          <span className="field-label">{label}</span>
+          <span className="location-value"><span className={value ? "" : "location-placeholder"}>{value ?? "Choose a location"}</span><ChevronDown size={15} /></span>
+        </button>
+        {open && <div className="inline-picker" id={`location-${side}`}>
+          <PlaceSearch label={`Search ${side} places`} onSelect={(place) => choosePoint(place, side)} />
+          <div className="inline-picker-actions">
+            {side === outsideSide && <button type="button" onClick={() => selectCampus(side)}>Use BITS Hyderabad</button>}
+            <button type="button" onClick={() => pickOnMap(side)}>Choose on map</button>
+          </div>
+        </div>}
+      </div>
+    );
+  }
 
   return (<>
     <header className="site-header">
@@ -223,16 +260,18 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
         <form className="trip-form" onSubmit={submit}>
           <h1>Find a ride</h1>
           <div className="location-stack">
-            <div className="location-row"><span className="field-label">Pickup</span>{direction === "from-campus" ? campusControl : placeControl}</div>
-            <div className="location-row"><span className="field-label">Drop-off</span>{direction === "from-campus" ? placeControl : campusControl}</div>
+            {locationControl("pickup")}
+            {locationControl("drop-off")}
             <Button variant="outline" size="icon" className="swap-button" type="button" aria-label="Swap pickup and drop-off" title="Swap pickup and drop-off" onClick={() => {
               setDirection(direction === "from-campus" ? "to-campus" : "from-campus");
+              setEditing(null);
+              setPinSide(null);
               invalidate();
             }}><ArrowDownUp /></Button>
           </div>
           {point && manualPin && <label key={`${point.lat},${point.lng}`} className="pin-field">
             <span className="field-label">Location name</span>
-            <Input defaultValue={point.label === "Pinned location" ? "" : point.label} maxLength={120} placeholder="e.g. Station entrance" onBlur={(event) => { if (event.target.value.trim()) choosePoint({ ...point, label: event.target.value.trim() }, true); }} />
+            <Input defaultValue={point.label === "Pinned location" ? "" : point.label} maxLength={120} placeholder="e.g. Station entrance" onBlur={(event) => { if (event.target.value.trim()) choosePoint({ ...point, label: event.target.value.trim() }, outsideSide, true); }} />
           </label>}
           <div className="schedule-row">
             <label><span className="field-label">Date</span><Input required type="date" aria-label="Departure date" min={today} max={dateLimit} value={date} onChange={(event) => { setDate(event.target.value); invalidate(); }} /></label>
@@ -241,7 +280,7 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
           {error && <p className="inline-error" role="alert">{error}</p>}
           <Button className="search-submit" size="lg" disabled={busy} type="submit">{busy ? "Searching…" : "Find rides"}</Button>
         </form>
-        <div id="map-panel"><TripMap direction={direction} point={point} picking={picking} onPick={(value) => choosePoint(value, true)} onToggle={() => setPicking(!picking)} /></div>
+        <div id="map-panel"><TripMap direction={direction} point={point} picking={pinSide !== null} onPick={(value) => { if (pinSide) choosePoint(value, pinSide, true); }} onToggle={() => { if (pinSide) setPinSide(null); else pickOnMap(outsideSide); }} /></div>
       </div>
       {result && <section className="results-section" ref={results} aria-label="Ride results">
         <div className="section-heading">
@@ -253,20 +292,19 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
         </div>
         {notice && <p className="notice" role="status">{notice} <a href="#my-trips">My trips</a></p>}
         {shown.length ? <div className="ride-list">
-          {shown.map((trip) => <RideRow key={trip.id} trip={trip} person={trip.name}>
-            {configured && <Button variant="outline" size="sm" onClick={() => { setPendingMatch(trip); open("request"); }}>Request contact</Button>}
-          </RideRow>)}
+          {shown.map((trip) => <div key={trip.id} className="match-row">
+            <RideRow trip={trip} person={trip.name}>
+              {configured && <Button variant="outline" size="sm" onClick={() => { setPendingMatch(trip); open("request"); }}>Request contact</Button>}
+            </RideRow>
+            {configured && distanceKm(result.draft.point, trip.point) > 0 && <RoadTimes key={result.draft.id} draft={result.draft} match={trip} />}
+          </div>)}
         </div> : <p className="empty-message">No matching rides yet.</p>}
       </section>}
+      {point && <TransitOptions point={point} direction={direction} date={date} time={time} />}
       {user && onboarded && <RideWorkspace key={user.id} userId={user.id} onUseTrip={useTrip} />}
     </main>
     <Dialog open={modal !== null} onOpenChange={(isOpen) => { if (!isOpen && !busy) open(null); }}>
       <DialogContent>
-        {modal === "location" && <>
-          <DialogHeader><DialogTitle>Choose a location</DialogTitle><DialogDescription>Search for a place or pick a point on the map.</DialogDescription></DialogHeader>
-          <PlaceSearch onSelect={choosePoint} />
-          <Button variant="outline" onClick={pickOnMap}>Choose on map</Button>
-        </>}
         {modal === "account" && <>
           <DialogHeader>
             <DialogTitle>{user ? onboarded ? "Your account" : "Add your phone number" : "Sign in to HopAlong"}</DialogTitle>
