@@ -1,14 +1,36 @@
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, ne, notExists, or, sql, type SQLWrapper } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, ne, notExists, or, sql, type SQLWrapper } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "./index";
 import { connection, profile, trip, user } from "./schema";
-import { CAMPUS, DAYS_AHEAD, distanceKm, findNearbyStops, MATCH_KM, MATCH_MINUTES, stopError, type Connection, type Draft, type Match, type Trip, type Workspace } from "../trips";
+import { CAMPUS, DAYS_AHEAD, departureDay, distanceKm, findNearbyStops, MATCH_KM, stopError, type Connection, type Draft, type Match, type Trip, type Workspace } from "../trips";
 
-const minutesMs = MATCH_MINUTES * 60000;
 const first = alias(trip, "first_trip");
 const second = alias(trip, "second_trip");
 
-function serialize(row: typeof trip.$inferSelect): Trip {
+function hostedRequests(hostId: SQLWrapper | string) {
+  const guest = alias(trip, "guest_trip");
+  return sql`
+    from ${connection}
+    join ${trip} as guest_trip on ${guest.id} = case
+      when ${connection.tripA} = ${hostId} then ${connection.tripB} else ${connection.tripA} end
+    where (${connection.tripA} = ${hostId} or ${connection.tripB} = ${hostId})
+      and ${connection.requesterId} = ${guest.userId}
+      and ${guest.cancelledAt} is null
+  `;
+}
+
+function vacancies(host: { id: SQLWrapper; seatCapacity: SQLWrapper }) {
+  return sql<number | null>`${host.seatCapacity} - (
+    select count(*)::int ${hostedRequests(host.id)} and ${connection.status} = 'accepted'
+  )`;
+}
+
+function existingRequest(hostId: SQLWrapper | string, userId: string) {
+  return sql`exists (select 1 ${hostedRequests(hostId)}
+    and ${connection.requesterId} = ${userId} and ${connection.status} in ('pending', 'accepted'))`;
+}
+
+function serialize(row: typeof trip.$inferSelect, availableSeats: number | null): Trip {
   return {
     id: row.id,
     point: { label: row.label, lat: row.lat, lng: row.lng },
@@ -17,6 +39,7 @@ function serialize(row: typeof trip.$inferSelect): Trip {
     leavesAt: row.leavesAt.toISOString(),
     cancelled: row.cancelledAt !== null,
     upcoming: stillUpcoming(row),
+    availableSeats: availableSeats === null ? null : Math.max(0, availableSeats),
   };
 }
 
@@ -45,6 +68,8 @@ export async function savePhone(userId: string, phone: string) {
 
 export async function searchRides(userId: string, draft: Draft): Promise<Match[]> {
   const date = departure(draft);
+  const { start, end } = departureDay(date);
+  const availableSeats = vacancies(trip);
   const originLat = draft.point.lat;
   const originLng = draft.point.lng;
   function distance(lat: SQLWrapper, lng: SQLWrapper) {
@@ -57,15 +82,17 @@ export async function searchRides(userId: string, draft: Draft): Promise<Match[]
       from jsonb_array_elements(${trip.stops}) as waypoint(point))
   )`;
   const timeDelta = sql<number>`abs(extract(epoch from (${trip.leavesAt} - ${date.toISOString()}::timestamptz)))`;
-  const results = await db.select({ trip, name: user.name }).from(trip)
+  const results = await db.select({ trip, name: user.name, availableSeats }).from(trip)
     .innerJoin(user, eq(user.id, trip.userId))
     .where(and(
       eq(trip.direction, draft.direction),
       ne(trip.userId, userId),
       isNull(trip.cancelledAt),
       gt(trip.leavesAt, new Date()),
-      gte(trip.leavesAt, new Date(date.getTime() - minutesMs)),
-      lte(trip.leavesAt, new Date(date.getTime() + minutesMs)),
+      gte(trip.leavesAt, start),
+      lt(trip.leavesAt, end),
+      gt(availableSeats, 0),
+      sql`not ${existingRequest(trip.id, userId)}`,
       lte(nearest, MATCH_KM),
       notExists(db.select({ id: connection.id }).from(connection).where(or(
         and(eq(connection.tripA, draft.id), eq(connection.tripB, trip.id)),
@@ -75,11 +102,11 @@ export async function searchRides(userId: string, draft: Draft): Promise<Match[]
     .orderBy(timeDelta, nearest, trip.id)
     .limit(30);
   return results.flatMap((row) => {
-    const ride = serialize(row.trip);
+    const ride = serialize(row.trip, row.availableSeats);
     const nearby = findNearbyStops(draft.point, ride);
     return nearby.length ? [{
       ...ride, nearby, name: row.name,
-      minutes: Math.round(Math.abs(row.trip.leavesAt.getTime() - date.getTime()) / 60000),
+      minutes: Math.ceil(Math.abs(row.trip.leavesAt.getTime() - date.getTime()) / 60000),
     }] : [];
   });
 }
@@ -95,7 +122,7 @@ async function insertTrip(tx: Transaction, userId: string, draft: Draft) {
   }
   const [created] = await tx.insert(trip).values({
     id: draft.id, userId, direction: draft.direction, leavesAt,
-    label: draft.point.label, lat: draft.point.lat, lng: draft.point.lng, stops,
+    label: draft.point.label, lat: draft.point.lat, lng: draft.point.lng, stops, seatCapacity: null,
   }).onConflictDoNothing().returning();
   if (created) return created;
   const [existing] = await tx.select().from(trip).where(and(eq(trip.id, draft.id), eq(trip.userId, userId)));
@@ -109,8 +136,19 @@ async function insertTrip(tx: Transaction, userId: string, draft: Draft) {
   return existing;
 }
 
-export async function publishRide(userId: string, draft: Draft) {
-  return db.transaction(async (tx) => serialize(await insertTrip(tx, userId, draft)));
+export async function publishRide(userId: string, draft: Draft, seatCapacity: number) {
+  await db.transaction(async (tx) => {
+    const own = await insertTrip(tx, userId, draft);
+    const [published] = await tx.update(trip).set({ seatCapacity })
+      .where(and(eq(trip.id, own.id), isNull(trip.seatCapacity), isNull(trip.cancelledAt), gt(trip.leavesAt, new Date())))
+      .returning({ id: trip.id });
+    if (!published) {
+      const [existing] = await tx.select().from(trip).where(eq(trip.id, own.id));
+      if (!existing || !stillUpcoming(existing) || existing.seatCapacity !== seatCapacity) {
+        throw new RideError("This ride is already posted or is no longer available.");
+      }
+    }
+  });
 }
 
 function stillUpcoming(row: typeof trip.$inferSelect) {
@@ -124,20 +162,29 @@ export async function requestRide(userId: string, draft: Draft, targetId: string
     const locked = await tx.select().from(trip).where(inArray(trip.id, [tripA, tripB])).orderBy(asc(trip.id)).for("update");
     const source = locked.find((row) => row.id === own.id);
     const target = locked.find((row) => row.id === targetId);
+    const { start, end } = departureDay(own.leavesAt);
     if (!source || !target || target.userId === userId || !stillUpcoming(source) || !stillUpcoming(target) ||
-        source.direction !== target.direction || Math.abs(target.leavesAt.getTime() - source.leavesAt.getTime()) > minutesMs ||
-        !findNearbyStops(serialize(source).point, serialize(target)).some((stop) => stop.index === stopIndex)) {
-      throw new RideError("That trip is no longer a match. Refresh the results and try again.");
+        source.direction !== target.direction || target.leavesAt < start || target.leavesAt >= end ||
+        !findNearbyStops({ label: own.label, lat: own.lat, lng: own.lng }, {
+          point: { label: target.label, lat: target.lat, lng: target.lng }, stops: target.stops,
+        }).some((stop) => stop.index === stopIndex)) {
+      throw new RideError("That ride is no longer a match. Search again.");
     }
-    const [inserted] = await tx.insert(connection).values({ tripA, tripB, requesterId: userId, stopIndex })
-      .onConflictDoNothing({ target: [connection.tripA, connection.tripB] }).returning({ id: connection.id });
-    if (!inserted) {
-      const [existing] = await tx.select().from(connection).where(and(eq(connection.tripA, tripA), eq(connection.tripB, tripB)));
-      if (existing?.requesterId !== userId || existing.stopIndex !== stopIndex) {
-        throw new RideError("A request already exists for this ride.");
-      }
+    const [existing] = await tx.select().from(connection).where(and(eq(connection.tripA, tripA), eq(connection.tripB, tripB)));
+    if (existing) {
+      if (existing.requesterId === userId && existing.stopIndex === stopIndex) return;
+      throw new RideError("A request already exists for this ride.");
     }
+    const [duplicate] = await tx.select({ found: existingRequest(targetId, userId) }).from(trip).where(eq(trip.id, targetId));
+    if (duplicate?.found) throw new RideError("You already requested a seat on this ride.");
+    await requireVacancy(tx, targetId);
+    await tx.insert(connection).values({ tripA, tripB, requesterId: userId, stopIndex });
   });
+}
+
+async function requireVacancy(tx: Transaction, id: string) {
+  const [ride] = await tx.select({ seats: vacancies(trip) }).from(trip).where(eq(trip.id, id));
+  if (!ride?.seats || ride.seats < 1) throw new RideError("This ride has no open seats.");
 }
 
 export async function cancelRide(userId: string, id: string) {
@@ -152,7 +199,7 @@ function connectionScope(userId: string) {
 }
 
 function connectionRows(userId: string) {
-  return db.select({ connection, first, second, name: user.name }).from(connection)
+  return db.select({ connection, first, second, firstSeats: vacancies(first), secondSeats: vacancies(second), name: user.name }).from(connection)
     .innerJoin(first, eq(first.id, connection.tripA))
     .innerJoin(second, eq(second.id, connection.tripB))
     .innerJoin(user, eq(user.id, sql`case when ${first.userId} = ${userId} then ${second.userId} else ${first.userId} end`));
@@ -160,34 +207,48 @@ function connectionRows(userId: string) {
 
 export async function listWorkspace(userId: string): Promise<Workspace> {
   const [trips, connections] = await Promise.all([
-    db.select().from(trip).where(eq(trip.userId, userId)).orderBy(desc(trip.leavesAt)).limit(100),
+    db.select({ trip, availableSeats: vacancies(trip) }).from(trip).where(eq(trip.userId, userId)).orderBy(desc(trip.leavesAt)).limit(100),
     connectionRows(userId).where(connectionScope(userId)).orderBy(desc(connection.createdAt)).limit(100),
   ]);
   return {
-    trips: trips.map(serialize),
+    trips: trips.map((row) => serialize(row.trip, row.availableSeats)),
     connections: connections.map((row): Connection => {
-      const host = serialize(row.first.userId === row.connection.requesterId ? row.second : row.first);
+      const firstIsGuest = row.first.userId === row.connection.requesterId;
+      const host = firstIsGuest ? row.second : row.first;
+      const guest = firstIsGuest ? row.first : row.second;
       return {
         id: row.connection.id,
         name: row.name,
-        trip: serialize(row.first.userId === userId ? row.second : row.first),
+        trip: row.first.userId === userId ? serialize(row.second, row.secondSeats) : serialize(row.first, row.firstSeats),
         incoming: row.connection.requesterId !== userId,
         status: row.connection.status,
-        active: stillUpcoming(row.first) && stillUpcoming(row.second),
-        meetingStop: [host.point, ...host.stops][row.connection.stopIndex] ?? null,
+        active: stillUpcoming(host) && !guest.cancelledAt,
+        rideLeavesAt: host.leavesAt.toISOString(),
+        hostSeats: firstIsGuest ? row.secondSeats : row.firstSeats,
+        meetingStop: [{ label: host.label, lat: host.lat, lng: host.lng }, ...host.stops][row.connection.stopIndex] ?? null,
       };
     }),
   };
 }
 
 export async function decideRide(userId: string, id: string, status: "accepted" | "declined") {
-  const [row] = await connectionRows(userId).where(and(eq(connection.id, id), connectionScope(userId)));
-  if (!row || row.connection.requesterId === userId || !stillUpcoming(row.first) || !stillUpcoming(row.second)) {
-    throw new RideError("This request is no longer available.");
-  }
-  const updated = await db.update(connection).set({ status }).where(and(eq(connection.id, id), eq(connection.status, "pending")))
-    .returning({ id: connection.id });
-  if (!updated.length) throw new RideError("This request has already been answered.");
+  await db.transaction(async (tx) => {
+    const [request] = await tx.select().from(connection).where(eq(connection.id, id));
+    if (!request) throw new RideError("This request is no longer available.");
+    // Use the same lock order as requestRide, so simultaneous approvals share a seat count.
+    const locked = await tx.select().from(trip)
+      .where(inArray(trip.id, [request.tripA, request.tripB])).orderBy(asc(trip.id)).for("update");
+    const host = locked.find((row) => row.userId === userId && row.userId !== request.requesterId);
+    const guest = locked.find((row) => row.userId === request.requesterId);
+    if (!host || !guest || !stillUpcoming(host) || guest.cancelledAt) {
+      throw new RideError("This request is no longer available.");
+    }
+    const [current] = await tx.select({ status: connection.status }).from(connection).where(eq(connection.id, id));
+    if (current?.status === status) return;
+    if (current?.status !== "pending") throw new RideError("This request has already been answered.");
+    if (status === "accepted") await requireVacancy(tx, host.id);
+    await tx.update(connection).set({ status }).where(eq(connection.id, id));
+  });
 }
 
 export async function readContact(userId: string, id: string) {
@@ -198,7 +259,8 @@ export async function readContact(userId: string, id: string) {
     .innerJoin(profile, eq(profile.userId, sql`case when ${first.userId} = ${userId} then ${second.userId} else ${first.userId} end`))
     .where(and(
       eq(connection.id, id), connectionScope(userId), eq(connection.status, "accepted"),
-      isNull(first.cancelledAt), isNull(second.cancelledAt), gt(first.leavesAt, now), gt(second.leavesAt, now),
+      isNull(first.cancelledAt), isNull(second.cancelledAt),
+      gt(sql`case when ${first.userId} = ${connection.requesterId} then ${second.leavesAt} else ${first.leavesAt} end`, now),
     ));
   if (!row) throw new RideError("Contact sharing is unavailable for this trip.");
   return row.phone;

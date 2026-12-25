@@ -5,7 +5,7 @@ import { z } from "zod";
 import { currentUser } from "@/lib/auth";
 import { cancelRide, decideRide, publishRide, readContact, requestRide, RideError, riderPhone, savePhone, searchRides } from "@/lib/db/rides";
 import { itineraryEstimates, roadEstimates } from "@/lib/road-estimates";
-import { CAMPUS, draftSchema, MAX_STOPS, type Draft } from "@/lib/trips";
+import { CAMPUS, draftSchema, MAX_STOPS, MAX_VACANCIES, type Draft } from "@/lib/trips";
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -57,8 +57,8 @@ export async function estimateRide(draft: Draft, targetId: string, stopIndex = 0
   });
 }
 
-export async function postRide(draft: Draft) {
-  return run((userId) => publishRide(userId, draftSchema.parse(draft)));
+export async function postRide(draft: Draft, seatCapacity: number) {
+  return run((userId) => publishRide(userId, draftSchema.parse(draft), z.int().min(1).max(MAX_VACANCIES).parse(seatCapacity)));
 }
 
 export async function connectRide(draft: Draft, targetId: string, stopIndex = 0) {

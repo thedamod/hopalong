@@ -11,17 +11,22 @@ import { endpoints, tripDate, tripTime, type Connection, type Trip, type Workspa
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
 
-export function RideRow({ trip, children, person, status, detail, extra }: { trip: Trip; children?: ReactNode; person?: string; status?: string; detail?: string; extra?: ReactNode }) {
+export function RideRow({ trip, children, person, status, detail, extra, leavesAt = trip.leavesAt }: { trip: Trip; children?: ReactNode; person?: string; status?: string; detail?: string; extra?: ReactNode; leavesAt?: string }) {
   const [from, to] = endpoints(trip.direction, trip.point);
+  const seats = trip.availableSeats;
+  const seatLabel = trip.upcoming && seats !== null
+    ? seats === 0 ? "Full" : `${seats} open ${seats === 1 ? "seat" : "seats"}`
+    : null;
+  const summary = [person, detail, seatLabel].filter(Boolean).join(" · ");
   return (
     <article className="ride-row">
       <div className="ride-route">
         <h3>{from.label}<span className="route-arrow" aria-label="to">→</span>{to.label}</h3>
         {trip.stops.length > 0 && <p>Via {trip.stops.map((stop) => stop.label).join(" → ")}</p>}
-        {(person || detail) && <p>{[person, detail].filter(Boolean).join(" · ")}</p>}
+        {summary && <p>{summary}</p>}
         {extra}
       </div>
-      <time className="ride-time" dateTime={trip.leavesAt}>{tripDate(trip.leavesAt)} · {tripTime(trip.leavesAt)}</time>
+      <time className="ride-time" dateTime={leavesAt}>{tripDate(leavesAt)} · {tripTime(leavesAt)}</time>
       {(status || children) && <div className="ride-actions">{status && <span>{status}</span>}{children}</div>}
     </article>
   );
@@ -92,7 +97,7 @@ export function RideWorkspace({ userId, queryClient, onUseTrip }: { userId: stri
         {trips.length > 0 && <div className="ride-list">
           {trips.map((trip) => {
             const active = trip.upcoming;
-            return <RideRow key={trip.id} trip={trip} status={trip.cancelled ? "Cancelled" : active ? "Upcoming" : "Past trip"}>
+            return <RideRow key={trip.id} trip={trip} status={trip.cancelled ? "Cancelled" : active ? trip.availableSeats === null ? "Request only" : "Upcoming" : "Past trip"}>
               {active && <><Button variant="ghost" size="sm" onClick={() => setCancel(trip)}>Cancel</Button>
                 <Button variant="outline" size="sm" onClick={() => onUseTrip(trip)}>Find matches</Button></>}
             </RideRow>;
@@ -103,12 +108,13 @@ export function RideWorkspace({ userId, queryClient, onUseTrip }: { userId: stri
         <div className="section-heading"><h2>Connections</h2></div>
         <div className="ride-list">
           {connections.map((item) => {
-            const status = !item.active ? "Trip closed" : item.status === "accepted" ? "Connected" : item.status === "declined" ? "Declined" : item.incoming ? "Incoming request" : "Awaiting approval";
-            return <RideRow key={item.id} trip={item.trip} person={item.name} status={status}
+            const full = (item.hostSeats ?? 0) < 1;
+            const status = !item.active ? "Trip closed" : item.status === "accepted" ? "Connected" : item.status === "declined" ? "Declined" : item.incoming ? full ? "Ride full" : "Incoming request" : "Awaiting approval";
+            return <RideRow key={item.id} trip={item.trip} person={item.name} status={status} leavesAt={item.rideLeavesAt}
               detail={item.meetingStop ? `${item.trip.direction === "to-campus" ? "Pickup" : "Drop-off"} · ${item.meetingStop.label}` : undefined}>
               {item.active && item.status === "pending" && item.incoming && <>
                 <Button size="sm" variant="ghost" disabled={busy} onClick={() => void mutate(() => answerRide(item.id, "declined"))}>Decline</Button>
-                <Button size="sm" disabled={busy} onClick={() => void mutate(() => answerRide(item.id, "accepted"))}>Accept & share</Button>
+                <Button size="sm" disabled={busy || full} onClick={() => void mutate(() => answerRide(item.id, "accepted"))}>Approve & share</Button>
               </>}
               {item.active && item.status === "accepted" && <Button size="sm" variant="outline" disabled={busy} onClick={() => void showContact(item)}>Contact</Button>}
             </RideRow>;

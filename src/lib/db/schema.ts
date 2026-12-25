@@ -22,10 +22,12 @@ export const trip = pgTable("trip", {
   lng: doublePrecision().notNull(),
   stops: jsonb().$type<Point[]>().notNull().default([]),
   leavesAt: timestamp("leaves_at", { withTimezone: true }).notNull(),
+  seatCapacity: integer("seat_capacity").default(1),
   cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
 }, (table) => [
   index("trip_matching_idx").on(table.direction, table.leavesAt).where(sql`${table.cancelledAt} is null`),
   index("trip_owner_idx").on(table.userId, table.leavesAt),
+  check("trip_seat_capacity", sql`${table.seatCapacity} between 1 and 12`),
   check("trip_coordinates", sql`${table.lat} between -90 and 90 and ${table.lng} between -180 and 180`),
 ]);
 

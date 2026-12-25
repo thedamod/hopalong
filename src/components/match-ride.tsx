@@ -69,7 +69,7 @@ function stopDistance(km: number) {
   return km < 1 ? `${Math.max(1, Math.round(km * 1000))} m away` : `${km.toFixed(1)} km away`;
 }
 
-export function MatchRide({ draft, match, onRequest }: { draft: Draft; match: Match; onRequest?: (stop: NearbyStop) => void }) {
+export function MatchRide({ draft, match, onRequest, disabled }: { draft: Draft; match: Match; onRequest?: (stop: NearbyStop) => void; disabled?: boolean }) {
   const timesId = useId();
   const [selectedIndex, setSelectedIndex] = useState(match.nearby[0].index);
   const selected = match.nearby.find((stop) => stop.index === selectedIndex) ?? match.nearby[0];
@@ -117,7 +117,7 @@ export function MatchRide({ draft, match, onRequest }: { draft: Draft; match: Ma
             {busy ? "Checking drive times…" : data === null ? "Retry drive times" : expanded ? "Hide drive times" : "Drive times"}
           </Button>
         )}
-        {onRequest && <Button size="sm" variant="outline" onClick={() => onRequest(selected)}>Request contact</Button>}
+        {onRequest && <Button size="sm" variant="outline" disabled={disabled} onClick={() => onRequest(selected)}>Request to join</Button>}
       </RideRow>
       {hasDriveTimes && <div id={timesId} className="road-times" hidden={!expanded || busy}>
         {data?.kind === "comparison" && <DriveDiagram draft={draft} match={match} data={data.data} />}

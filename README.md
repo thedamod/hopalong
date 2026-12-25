@@ -24,9 +24,9 @@ Google sign-in requires a verified BITS Hyderabad Workspace account (`@hyderabad
 
 ## Matching and contact sharing
 
-The BITS Hyderabad main gate is the campus endpoint. Riders choose a direction, an off-campus point, and a departure time in India Standard Time. Searches return upcoming rides in the same direction within **30 minutes** and **3 km** of the off-campus point. The radius is measured straight-line. The map’s dashed line identifies the two endpoints.
+The BITS Hyderabad main gate is the campus endpoint. Riders choose a direction, an off-campus point, and a departure time in India Standard Time. Searches show rides with open seats at the selected time, followed by other departures that day. All results travel in the same direction and have a stop within **3 km** of the off-campus point. The radius is measured straight-line. The map’s dashed line identifies the two endpoints.
 
-After Google sign-in, the rider adds their phone number. A rider can post a trip or request contact on a match, which publishes their trip if needed. The other rider can accept or decline in **My trips**. Both riders can retrieve each other’s number after acceptance, until either trip departs or is cancelled. Phone numbers are never included in search results or the workspace feed.
+After Google sign-in, the rider adds their phone number. Riders can post a ride from their search results and choose how many open seats to offer. Requesting to join sends the organizer a request for one seat. The organizer can approve or decline in **My rides**. An approval reserves a seat, and a declined request leaves availability as it was. Both riders can retrieve each other’s number after approval, until the hosted ride departs or either rider cancels. Phone numbers are never included in search results or the workspace feed.
 
 The Drizzle migrations provision the new schema. Existing Supabase users and posts are not imported.
 

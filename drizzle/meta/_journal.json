@@ -15,6 +15,13 @@
       "when": 1798130201620,
       "tag": "0001_famous_squadron_sinister",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798224509469,
+      "tag": "0002_trip_seat_capacity",
+      "breakpoints": true
     }
   ]
 }

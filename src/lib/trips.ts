@@ -7,11 +7,11 @@ export const LANDMARKS = [
   { label: "Rajiv Gandhi International Airport", detail: "Airport · Shamshabad", lat: 17.2403, lng: 78.4294 },
   { label: "Shamirpet", detail: "North Hyderabad", lat: 17.5967, lng: 78.5762 },
 ];
-export const MATCH_MINUTES = 30;
 export const MATCH_KM = 3;
 export const CAMPUS_TIME_ZONE = "Asia/Kolkata";
 export const DAYS_AHEAD = 30;
 export const MAX_STOPS = 4;
+export const MAX_VACANCIES = 12;
 
 export const pointSchema = z.object({
   label: z.string().trim().min(1).max(120),
@@ -30,7 +30,7 @@ export const draftSchema = z.object({
 });
 export type Draft = z.infer<typeof draftSchema>;
 
-export type Trip = Draft & { stops: Point[]; cancelled: boolean; upcoming: boolean };
+export type Trip = Draft & { stops: Point[]; cancelled: boolean; upcoming: boolean; availableSeats: number | null };
 export type NearbyStop = { index: number; point: Point; km: number };
 export type Match = Trip & { name: string; minutes: number; nearby: NearbyStop[] };
 export type Connection = {
@@ -40,6 +40,8 @@ export type Connection = {
   incoming: boolean;
   status: "pending" | "accepted" | "declined";
   active: boolean;
+  rideLeavesAt: string;
+  hostSeats: number | null;
   meetingStop: Point | null;
 };
 export type Workspace = { trips: Trip[]; connections: Connection[] };
@@ -82,11 +84,16 @@ export function localTripTime(value: Date) {
   return new Date(value.getTime() + 330 * 60000).toISOString().slice(0, 16);
 }
 
+export function departureDay(value: Date) {
+  const start = new Date(`${localTripTime(value).slice(0, 10)}T00:00:00+05:30`);
+  return { start, end: new Date(start.getTime() + 86400000) };
+}
+
 export function exampleTrips(): Match[] {
   const base = Math.ceil(Date.now() / 1800000) * 1800000 + 3600000;
   return [
     { id: "example-station", name: "Ananya S.", point: LANDMARKS[0], stops: [LANDMARKS[1]], direction: "from-campus", leavesAt: new Date(base).toISOString() },
     { id: "example-airport", name: "Rohan M.", point: LANDMARKS[2], direction: "from-campus", leavesAt: new Date(base + 7200000).toISOString() },
     { id: "example-bus", name: "Meera R.", point: LANDMARKS[1], direction: "to-campus", leavesAt: new Date(base + 10800000).toISOString() },
-  ].map((trip) => ({ ...trip, direction: trip.direction as Direction, stops: trip.stops ?? [], cancelled: false, upcoming: true, minutes: 0, nearby: [] }));
+  ].map((trip) => ({ ...trip, direction: trip.direction as Direction, stops: trip.stops ?? [], cancelled: false, upcoming: true, availableSeats: 1, minutes: 0, nearby: [] }));
 }

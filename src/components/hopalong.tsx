@@ -9,7 +9,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { connectRide, findRides, postRide, updatePhone } from "@/app/ride-actions";
 import { authClient } from "@/lib/auth-client";
-import { CAMPUS, DAYS_AHEAD, MATCH_KM, MATCH_MINUTES, MAX_STOPS, distanceKm, findNearbyStops, localTripTime, stopError, type Direction, type Draft, type Match, type NearbyStop, type Point, type Trip } from "@/lib/trips";
+import { CAMPUS, DAYS_AHEAD, MATCH_KM, MAX_STOPS, MAX_VACANCIES, departureDay, distanceKm, findNearbyStops, localTripTime, stopError, tripTime, type Direction, type Draft, type Match, type NearbyStop, type Point, type Trip } from "@/lib/trips";
 import { PlaceSearch } from "./place-search";
 import { RideWorkspace, SignOutButton } from "./ride-workspace";
 import { MatchRide } from "./match-ride";
@@ -19,7 +19,7 @@ import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "./ui/dialog";
 import { Input } from "./ui/input";
 
-type Modal = "account" | "request" | null;
+type Modal = "account" | "request" | "publish" | null;
 type Endpoint = "pickup" | "drop-off";
 type Props = {
   user: { id: string; name: string; email: string; phone: string | null } | null;
@@ -50,6 +50,7 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
   const [dialogError, setDialogError] = useState(failedSignIn ? "Google sign-in didn’t finish. Try signing in again." : "");
   const [notice, setNotice] = useState("");
   const [result, setResult] = useState<{ draft: Draft; rides: Match[]; posted: boolean } | null>(null);
+  const [seatCount, setSeatCount] = useState("1");
   const [pendingMatch, setPendingMatch] = useState<{ match: Match; stop: NearbyStop } | null>(null);
   const pickupTrigger = useRef<HTMLButtonElement>(null);
   const dropOffTrigger = useRef<HTMLButtonElement>(null);
@@ -86,6 +87,28 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
     document.addEventListener("click", dismissOutside);
     return () => document.removeEventListener("click", dismissOutside);
   }, [editing]);
+
+  const searchedDraft = result?.draft;
+  useEffect(() => {
+    if (!configured || !searchedDraft || busy || modal) return;
+    let current = true;
+    let refreshing = false;
+    const timer = window.setInterval(async () => {
+      if (document.hidden || refreshing) return;
+      refreshing = true;
+      try {
+        const response = await findRides(searchedDraft);
+        if (current && response.ok) {
+          setResult((previous) => previous?.draft === searchedDraft ? { ...previous, rides: response.value } : previous);
+        }
+      } catch {
+        // Keep the last results while a background refresh is unavailable.
+      } finally {
+        refreshing = false;
+      }
+    }, 15000);
+    return () => { current = false; window.clearInterval(timer); };
+  }, [searchedDraft, configured, busy, modal]);
 
   function open(next: Modal) {
     setDialogError("");
@@ -162,10 +185,13 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
         if (!response.ok) { setError(response.error); return; }
         setResult({ draft, rides: response.value, posted });
       } else {
+        const { start, end } = departureDay(new Date(draft.leavesAt));
         const rides = examples.flatMap((example) => {
           const nearby = findNearbyStops(draft.point, example);
           const minutes = Math.abs(Date.parse(draft.leavesAt) - Date.parse(example.leavesAt)) / 60000;
-          return draft.direction === example.direction && nearby.length && minutes <= MATCH_MINUTES ? [{ ...example, nearby, minutes: Math.round(minutes) }] : [];
+          const departure = new Date(example.leavesAt);
+          return draft.direction === example.direction && nearby.length && departure >= start && departure < end
+            ? [{ ...example, nearby, minutes: Math.ceil(minutes) }] : [];
         });
         setResult({ draft, rides, posted });
       }
@@ -194,20 +220,22 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
     setPinSide(null);
     setEditing(null);
     document.getElementById("plan")?.scrollIntoView({ block: "start" });
-    void search(trip, true);
+    void search(trip, trip.availableSeats !== null);
   }
 
-  async function publish() {
+  async function publish(event: FormEvent) {
+    event.preventDefault();
     if (!result || requireAccount()) return;
     setBusy(true);
-    setError("");
+    setDialogError("");
     try {
-      const response = await postRide(result.draft);
-      if (!response.ok) { setError(response.error); return; }
+      const response = await postRide(result.draft, Number(seatCount));
+      if (!response.ok) { setDialogError(response.error); return; }
       setResult({ ...result, posted: true });
+      open(null);
       setNotice("Trip posted.");
       void workspaceClient.invalidateQueries();
-    } catch { setError("Could not post your trip. Try again."); } finally { setBusy(false); }
+    } catch { setDialogError("Could not post your trip. Try again."); } finally { setBusy(false); }
   }
 
   async function confirmRequest() {
@@ -218,7 +246,7 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
       const { match, stop } = pendingMatch;
       const response = await connectRide(result.draft, match.id, stop.index);
       if (!response.ok) { setDialogError(response.error); return; }
-      setResult({ ...result, posted: true, rides: result.rides.filter((trip) => trip.id !== match.id) });
+      setResult({ ...result, rides: result.rides.filter((trip) => trip.id !== match.id) });
       open(null);
       setNotice(`Request sent to ${match.name}.`);
       void workspaceClient.invalidateQueries();
@@ -249,7 +277,20 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
     } catch { setDialogError("Could not save your number. Try again."); } finally { setBusy(false); }
   }
 
-  const shown = result?.rides ?? [];
+  function renderMatches(draft: Draft, rides: Match[]) {
+    return <div className="ride-list">
+      {rides.map((ride) => <MatchRide
+        key={`${draft.id}:${ride.id}`}
+        draft={draft}
+        match={ride}
+        disabled={busy}
+        onRequest={configured ? (stop) => { setPendingMatch({ match: ride, stop }); open("request"); } : undefined}
+      />)}
+    </div>;
+  }
+
+  const exact = result?.rides.filter((ride) => ride.minutes === 0) ?? [];
+  const alternatives = result?.rides.filter((ride) => ride.minutes > 0) ?? [];
   function locationControl(side: Endpoint) {
     const label = side === "pickup" ? "Pickup" : "Drop-off";
     const value = side === outsideSide ? point?.label : CAMPUS.label;
@@ -376,19 +417,19 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
         <div className="section-heading">
           <div>
             <h2>{configured ? "Matching rides" : "Example matches"}</h2>
-            <p>±{MATCH_MINUTES} min · {MATCH_KM} km</p>
+            <p>Same direction · within {MATCH_KM} km</p>
           </div>
-          {configured && !result.posted && <Button variant="outline" disabled={busy} onClick={() => void publish()}>Post my trip</Button>}
+          {configured && !result.posted && <Button variant="outline" disabled={busy} onClick={() => { setSeatCount("1"); open("publish"); }}>Post a ride</Button>}
         </div>
         {notice && <p className="notice" role="status">{notice} <a href="#my-trips">My rides</a></p>}
-        {shown.length ? <div className="ride-list">
-          {shown.map((trip) => <MatchRide
-            key={`${result.draft.id}:${trip.id}`}
-            draft={result.draft}
-            match={trip}
-            onRequest={configured ? (stop) => { setPendingMatch({ match: trip, stop }); open("request"); } : undefined}
-          />)}
-        </div> : <p className="empty-message">No matching rides yet.</p>}
+        {exact.length > 0
+          ? renderMatches(result.draft, exact)
+          : <p className="empty-message">No seats available at {tripTime(result.draft.leavesAt)}.
+            {alternatives.length === 0 && " There are no other matching departures that day."}</p>}
+        {alternatives.length > 0 && <section className="results-section" aria-labelledby="other-departures">
+          <div className="section-heading"><h2 id="other-departures">Other departures that day</h2></div>
+          {renderMatches(result.draft, alternatives)}
+        </section>}
       </section>}
       {user && onboarded && <RideWorkspace key={user.id} userId={user.id} queryClient={workspaceClient} onUseTrip={useTrip} />}
     </main>
@@ -408,9 +449,18 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
           </form> : configured ? <Button type="button" disabled={busy} onClick={() => void signIn()}>Continue with Google</Button>
             : <p className="dialog-note">Google sign-in is unavailable in this demo.</p>}
         </>}
+        {modal === "publish" && <form className="account-form" onSubmit={publish}>
+          <DialogHeader><DialogTitle>Post a ride</DialogTitle>
+            <DialogDescription>Choose how many riders can join. You’ll review each request in My rides.</DialogDescription></DialogHeader>
+          {dialogError && <p className="inline-error" role="alert">{dialogError}</p>}
+          <label htmlFor="ride-vacancies" className="field-label">Open seats</label>
+          <Input id="ride-vacancies" type="number" min={1} max={MAX_VACANCIES} step={1} required
+            value={seatCount} onChange={(event) => setSeatCount(event.target.value)} />
+          <DialogFooter><Button type="submit" disabled={busy}>{busy ? "Posting…" : "Post ride"}</Button></DialogFooter>
+        </form>}
         {modal === "request" && <>
-          <DialogHeader><DialogTitle>Connect with {pendingMatch?.match.name}</DialogTitle>
-            <DialogDescription>{result?.posted ? "We’ll send a connection request." : "We’ll post your trip and send a connection request."} Your numbers are shared when they accept.</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>Join {pendingMatch?.match.name}’s ride</DialogTitle>
+            <DialogDescription>Request one seat for the {pendingMatch && tripTime(pendingMatch.match.leavesAt)} departure. Your numbers are shared when the organizer approves.</DialogDescription></DialogHeader>
           {dialogError && <p className="inline-error" role="alert">{dialogError}</p>}
           {pendingMatch && <p className="request-stop">{result?.draft.direction === "to-campus" ? "Pickup" : "Drop-off"} · {pendingMatch.stop.point.label}</p>}
           <DialogFooter><Button variant="outline" disabled={busy} onClick={() => open(null)}>Go back</Button>
