@@ -81,6 +81,9 @@ export function RideWorkspace({ userId, queryClient, onUseTrip }: { userId: stri
     } finally { setBusy(false); }
   }
 
+  const activeRequests = new Set(connections
+    .filter((item) => item.active && !item.incoming && item.status !== "declined")
+    .map((item) => item.ownTripId));
   const loadError = feed.isLoadingError && !feed.data?.length;
 
   return (
@@ -98,8 +101,9 @@ export function RideWorkspace({ userId, queryClient, onUseTrip }: { userId: stri
           {trips.map((trip) => {
             const active = trip.upcoming;
             return <RideRow key={trip.id} trip={trip} status={trip.cancelled ? "Cancelled" : active ? trip.availableSeats === null ? "Request only" : "Upcoming" : "Past trip"}>
-              {active && <><Button variant="ghost" size="sm" onClick={() => setCancel(trip)}>Cancel</Button>
-                <Button variant="outline" size="sm" onClick={() => onUseTrip(trip)}>Find matches</Button></>}
+              {(active || activeRequests.has(trip.id)) &&
+                <Button variant="ghost" size="sm" onClick={() => setCancel(trip)}>Cancel</Button>}
+              {active && <Button variant="outline" size="sm" onClick={() => onUseTrip(trip)}>Find matches</Button>}
             </RideRow>;
           })}
         </div>}

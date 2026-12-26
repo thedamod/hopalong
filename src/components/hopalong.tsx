@@ -9,7 +9,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { connectRide, findRides, postRide, updatePhone } from "@/app/ride-actions";
 import { authClient } from "@/lib/auth-client";
-import { CAMPUS, DAYS_AHEAD, MATCH_KM, MAX_STOPS, MAX_VACANCIES, departureDay, distanceKm, findNearbyStops, localTripTime, stopError, tripTime, type Direction, type Draft, type Match, type NearbyStop, type Point, type Trip } from "@/lib/trips";
+import { CAMPUS, DAYS_AHEAD, MATCH_KM, MAX_STOPS, MAX_VACANCIES, distanceKm, findNearbyStops, localTripTime, stopError, tripDate, tripTime, type Direction, type Draft, type Match, type NearbyStop, type Point, type Trip } from "@/lib/trips";
 import { PlaceSearch } from "./place-search";
 import { RideWorkspace, SignOutButton } from "./ride-workspace";
 import { MatchRide } from "./match-ride";
@@ -185,14 +185,14 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
         if (!response.ok) { setError(response.error); return; }
         setResult({ draft, rides: response.value, posted });
       } else {
-        const { start, end } = departureDay(new Date(draft.leavesAt));
+        const now = Date.now();
         const rides = examples.flatMap((example) => {
           const nearby = findNearbyStops(draft.point, example);
           const minutes = Math.abs(Date.parse(draft.leavesAt) - Date.parse(example.leavesAt)) / 60000;
-          const departure = new Date(example.leavesAt);
-          return draft.direction === example.direction && nearby.length && departure >= start && departure < end
+          const departure = Date.parse(example.leavesAt);
+          return draft.direction === example.direction && nearby.length && departure > now
             ? [{ ...example, nearby, minutes: Math.ceil(minutes) }] : [];
-        });
+        }).sort((a, b) => a.minutes - b.minutes);
         setResult({ draft, rides, posted });
       }
       requestAnimationFrame(() => {
@@ -424,10 +424,10 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
         {notice && <p className="notice" role="status">{notice} <a href="#my-trips">My rides</a></p>}
         {exact.length > 0
           ? renderMatches(result.draft, exact)
-          : <p className="empty-message">No seats available at {tripTime(result.draft.leavesAt)}.
-            {alternatives.length === 0 && " There are no other matching departures that day."}</p>}
+          : <p className="empty-message">No seats available at {tripTime(result.draft.leavesAt)} on {tripDate(result.draft.leavesAt)}.
+            {alternatives.length === 0 && " There are no other upcoming rides that match."}</p>}
         {alternatives.length > 0 && <section className="results-section" aria-labelledby="other-departures">
-          <div className="section-heading"><h2 id="other-departures">Other departures that day</h2></div>
+          <div className="section-heading"><h2 id="other-departures">Other upcoming departures</h2></div>
           {renderMatches(result.draft, alternatives)}
         </section>}
       </section>}
@@ -460,7 +460,7 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
         </form>}
         {modal === "request" && <>
           <DialogHeader><DialogTitle>Join {pendingMatch?.match.name}’s ride</DialogTitle>
-            <DialogDescription>Request one seat for the {pendingMatch && tripTime(pendingMatch.match.leavesAt)} departure. Your numbers are shared when the organizer approves.</DialogDescription></DialogHeader>
+            <DialogDescription>Request one seat for {pendingMatch && `${tripDate(pendingMatch.match.leavesAt)} at ${tripTime(pendingMatch.match.leavesAt)}`}. Your numbers are shared when the organizer approves.</DialogDescription></DialogHeader>
           {dialogError && <p className="inline-error" role="alert">{dialogError}</p>}
           {pendingMatch && <p className="request-stop">{result?.draft.direction === "to-campus" ? "Pickup" : "Drop-off"} · {pendingMatch.stop.point.label}</p>}
           <DialogFooter><Button variant="outline" disabled={busy} onClick={() => open(null)}>Go back</Button>

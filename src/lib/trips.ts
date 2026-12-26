@@ -36,6 +36,7 @@ export type Match = Trip & { name: string; minutes: number; nearby: NearbyStop[]
 export type Connection = {
   id: string;
   name: string;
+  ownTripId: string;
   trip: Trip;
   incoming: boolean;
   status: "pending" | "accepted" | "declined";
@@ -82,11 +83,6 @@ export function tripTime(value: string) {
 
 export function localTripTime(value: Date) {
   return new Date(value.getTime() + 330 * 60000).toISOString().slice(0, 16);
-}
-
-export function departureDay(value: Date) {
-  const start = new Date(`${localTripTime(value).slice(0, 10)}T00:00:00+05:30`);
-  return { start, end: new Date(start.getTime() + 86400000) };
 }
 
 export function exampleTrips(): Match[] {

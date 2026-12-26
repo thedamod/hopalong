@@ -3,7 +3,7 @@
 import { useId, useState } from "react";
 import { estimateRide } from "@/app/ride-actions";
 import type { RoadTimes as Durations } from "@/lib/road-estimates";
-import { CAMPUS, type Draft, type Match, type NearbyStop } from "@/lib/trips";
+import { CAMPUS, tripDate, type Draft, type Match, type NearbyStop } from "@/lib/trips";
 import { RideRow } from "./ride-workspace";
 import { Button } from "./ui/button";
 
@@ -95,12 +95,13 @@ export function MatchRide({ draft, match, onRequest, disabled }: { draft: Draft;
     }
   }
 
-  const timeDifference = match.minutes === 0 ? "Same departure" : `${match.minutes} min apart`;
+  const sameDay = tripDate(match.leavesAt) === tripDate(draft.leavesAt);
+  const timeDifference = match.minutes === 0 ? "Same departure" : sameDay ? `${match.minutes} min apart` : null;
   const stopLabel = draft.direction === "to-campus" ? "Pickup" : "Drop-off";
 
   return (
     <div className="match-row">
-      <RideRow trip={match} person={match.name} detail={`${timeDifference} · ${stopDistance(selected.km)}`} extra={
+      <RideRow trip={match} person={match.name} detail={[timeDifference, stopDistance(selected.km)].filter(Boolean).join(" · ")} extra={
         match.nearby.length > 1 ? <label className="match-stop-picker">
           <span>{stopLabel}</span>
           <select value={selected.index} disabled={busy} onChange={(event) => {

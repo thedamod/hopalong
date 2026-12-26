@@ -1,8 +1,8 @@
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, ne, notExists, or, sql, type SQLWrapper } from "drizzle-orm";
+import { and, asc, desc, eq, exists, gt, inArray, isNull, lte, ne, notExists, or, sql, type SQLWrapper } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "./index";
 import { connection, profile, trip, user } from "./schema";
-import { CAMPUS, DAYS_AHEAD, departureDay, distanceKm, findNearbyStops, MATCH_KM, stopError, type Connection, type Draft, type Match, type Trip, type Workspace } from "../trips";
+import { CAMPUS, DAYS_AHEAD, distanceKm, findNearbyStops, MATCH_KM, stopError, type Connection, type Draft, type Match, type Trip, type Workspace } from "../trips";
 
 const first = alias(trip, "first_trip");
 const second = alias(trip, "second_trip");
@@ -68,7 +68,6 @@ export async function savePhone(userId: string, phone: string) {
 
 export async function searchRides(userId: string, draft: Draft): Promise<Match[]> {
   const date = departure(draft);
-  const { start, end } = departureDay(date);
   const availableSeats = vacancies(trip);
   const originLat = draft.point.lat;
   const originLng = draft.point.lng;
@@ -89,8 +88,6 @@ export async function searchRides(userId: string, draft: Draft): Promise<Match[]
       ne(trip.userId, userId),
       isNull(trip.cancelledAt),
       gt(trip.leavesAt, new Date()),
-      gte(trip.leavesAt, start),
-      lt(trip.leavesAt, end),
       gt(availableSeats, 0),
       sql`not ${existingRequest(trip.id, userId)}`,
       lte(nearest, MATCH_KM),
@@ -162,9 +159,8 @@ export async function requestRide(userId: string, draft: Draft, targetId: string
     const locked = await tx.select().from(trip).where(inArray(trip.id, [tripA, tripB])).orderBy(asc(trip.id)).for("update");
     const source = locked.find((row) => row.id === own.id);
     const target = locked.find((row) => row.id === targetId);
-    const { start, end } = departureDay(own.leavesAt);
     if (!source || !target || target.userId === userId || !stillUpcoming(source) || !stillUpcoming(target) ||
-        source.direction !== target.direction || target.leavesAt < start || target.leavesAt >= end ||
+        source.direction !== target.direction ||
         !findNearbyStops({ label: own.label, lat: own.lat, lng: own.lng }, {
           point: { label: target.label, lat: target.lat, lng: target.lng }, stops: target.stops,
         }).some((stop) => stop.index === stopIndex)) {
@@ -188,8 +184,18 @@ async function requireVacancy(tx: Transaction, id: string) {
 }
 
 export async function cancelRide(userId: string, id: string) {
-  const rows = await db.update(trip).set({ cancelledAt: new Date() })
-    .where(and(eq(trip.id, id), eq(trip.userId, userId), isNull(trip.cancelledAt), gt(trip.leavesAt, new Date())))
+  const now = new Date();
+  const host = alias(trip, "requested_trip");
+  const activeRequest = db.select({ id: connection.id }).from(connection)
+    .innerJoin(host, or(
+      and(eq(connection.tripA, trip.id), eq(connection.tripB, host.id)),
+      and(eq(connection.tripB, trip.id), eq(connection.tripA, host.id)),
+    ))
+    .where(and(eq(connection.requesterId, userId), inArray(connection.status, ["pending", "accepted"]),
+      isNull(host.cancelledAt), gt(host.leavesAt, now)));
+  const rows = await db.update(trip).set({ cancelledAt: now })
+    .where(and(eq(trip.id, id), eq(trip.userId, userId), isNull(trip.cancelledAt),
+      or(gt(trip.leavesAt, now), exists(activeRequest))))
     .returning({ id: trip.id });
   if (!rows.length) throw new RideError("This trip can no longer be cancelled.");
 }
@@ -218,6 +224,7 @@ export async function listWorkspace(userId: string): Promise<Workspace> {
       const guest = firstIsGuest ? row.first : row.second;
       return {
         id: row.connection.id,
+        ownTripId: row.first.userId === userId ? row.first.id : row.second.id,
         name: row.name,
         trip: row.first.userId === userId ? serialize(row.second, row.secondSeats) : serialize(row.first, row.firstSeats),
         incoming: row.connection.requesterId !== userId,
