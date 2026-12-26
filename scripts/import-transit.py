@@ -22,6 +22,22 @@ def seconds(value):
     return hours * 3600 + minutes * 60 + remainder
 
 
+def normalize_bus_times(times):
+    """Fix TGSRTC GTFS cumulative timestamp bug where raw[k] = raw[k-1] + elapsed[k]."""
+    if len(times) < 6:
+        return times
+    arr_deltas = [times[k * 2] - times[(k - 1) * 2] for k in range(1, len(times) // 2)]
+    raw_span = times[-2] - times[0]
+    if raw_span > 2 * arr_deltas[-1] and all(arr_deltas[i] >= arr_deltas[i - 1] for i in range(1, len(arr_deltas))):
+        t0 = times[1]
+        out = [times[0], t0]
+        for k in range(1, len(times) // 2):
+            out.append(t0 + (times[k * 2] - times[(k - 1) * 2]))
+            out.append(t0 + (times[k * 2 + 1] - times[(k - 1) * 2 + 1]))
+        return out
+    return times
+
+
 def add_feed(data, filename, mode):
     with ZipFile(filename) as archive:
         stop_ids = {}
@@ -69,11 +85,14 @@ def add_feed(data, filename, mode):
             if pattern not in pattern_ids:
                 pattern_ids[pattern] = len(data["patterns"])
                 data["patterns"].append(pattern)
+            flat_times = [time for _, _, arrive, leave, _, _ in stop_times for time in (arrive, leave)]
+            if mode == "bus":
+                flat_times = normalize_bus_times(flat_times)
             data["trips"].append((
                 route_ids[row["route_id"]],
                 service_ids[row["service_id"]],
                 pattern_ids[pattern],
-                [time for _, _, arrive, leave, _, _ in stop_times for time in (arrive, leave)],
+                flat_times,
             ))
 
 

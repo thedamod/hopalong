@@ -1,4 +1,3 @@
-import { campusTransit } from "@/lib/transit/campus-service";
 import { scheduledTransit } from "@/lib/transit/schedules";
 import { draftSchema, endpoints } from "@/lib/trips";
 
@@ -10,8 +9,7 @@ export async function POST(request: Request) {
   const { point, direction, leavesAt } = parsed.data;
   const [from, to] = endpoints(direction, point);
   try {
-    const scheduled = scheduledTransit(from, to, leavesAt);
-    return Response.json({ options: scheduled.length ? scheduled : campusTransit(point, direction, leavesAt) });
+    return Response.json({ options: scheduledTransit(from, to, leavesAt) });
   } catch {
     return Response.json({ error: "Transit schedules are unavailable" }, { status: 503 });
   }
