@@ -1,4 +1,7 @@
+import { and, eq, lte, sql } from "drizzle-orm";
 import { z } from "zod";
+import { db } from "@/lib/db";
+import { routingRateLimit } from "@/lib/db/schema";
 import { CAMPUS, type Direction, type Point } from "@/lib/trips";
 
 export type RoadTimes = {
@@ -22,22 +25,47 @@ const line = z.object({
 });
 export type DrivingRoute = z.infer<typeof line>["routes"][number];
 
-const demo = !process.env.OSRM_URL && process.env.NODE_ENV === "development";
-const base = process.env.OSRM_URL || (demo ? "https://routing.openstreetmap.de/routed-car/" : undefined);
+const development = process.env.NODE_ENV === "development";
+const base = process.env.OSRM_URL || (development ? "https://routing.openstreetmap.de/routed-car/" : undefined);
+const publicHosts = new Set(["routing.openstreetmap.de", "router.project-osrm.org"]);
+const publicOsrm = Boolean(base && URL.canParse(base) && publicHosts.has(new URL(base).hostname));
+const localDemo = development && publicOsrm;
 type Cache<T> = Map<string, { until: number; result: Promise<T> }>;
 const tables: Cache<z.infer<typeof table>["durations"]> = new Map();
 const routes: Cache<DrivingRoute> = new Map();
 let nextRequest = 0;
 
-async function loadRoadData(endpoint: string, path: string) {
-  const url = new URL(path, endpoint.endsWith("/") ? endpoint : endpoint + "/");
-  const response = await fetch(url, {
-    headers: { "User-Agent": "HopAlong/0.1 (BITS Hyderabad ride-sharing demo)" },
+async function fetchRoadData(url: URL) {
+  return fetch(url, {
+    headers: { "User-Agent": "RYDE/1.0 (+https://ryde-bphc.vercel.app)" },
     signal: AbortSignal.timeout(6500),
     cache: "no-store",
   });
-  if (!response.ok) {
-    if (demo && response.status === 429) nextRequest = Date.now() + 30000;
+}
+
+async function fetchPublicRoadData(url: URL) {
+  return db.transaction(async (tx) => {
+    const provider = eq(routingRateLimit.provider, "public-osrm");
+    const [slot] = await tx.select({ provider: routingRateLimit.provider }).from(routingRateLimit)
+      .where(and(provider, lte(routingRateLimit.nextRequestAt, sql`clock_timestamp()`)))
+      .for("update", { skipLocked: true });
+    if (!slot) return null;
+
+    // Keep route and table requests serialized across all running instances.
+    const response = await fetchRoadData(url).catch(() => null);
+    const cooldown = response?.status === 429 ? 30 : 1;
+    await tx.update(routingRateLimit).set({
+      nextRequestAt: sql`clock_timestamp() + ${cooldown} * interval '1 second'`,
+    }).where(provider);
+    return response;
+  });
+}
+
+async function loadRoadData(endpoint: string, path: string) {
+  const url = new URL(path, endpoint.endsWith("/") ? endpoint : endpoint + "/");
+  const response = publicOsrm && !development ? await fetchPublicRoadData(url) : await fetchRoadData(url);
+  if (!response?.ok) {
+    if (localDemo && response?.status === 429) nextRequest = Date.now() + 30000;
     throw new Error("Road routing is unavailable");
   }
   return response.json();
@@ -57,8 +85,8 @@ async function cachedRoadData<T>(
   let item = cache.get(coords);
   const now = Date.now();
   if (!item || item.until <= now) {
-    if (demo && now < nextRequest) return null;
-    if (demo) nextRequest = now + 1250;
+    if (localDemo && now < nextRequest) return null;
+    if (localDemo) nextRequest = now + 1250;
     if (cache.size >= 128) {
       const oldest = cache.keys().next().value;
       if (oldest !== undefined) cache.delete(oldest);
@@ -76,7 +104,7 @@ async function cachedRoadData<T>(
 
 function routeTable(points: Point[]) {
   return cachedRoadData(tables, points, async (endpoint, coords) => {
-    const data = await loadRoadData(endpoint, `table/v1/driving/${coords}?annotations=duration`);
+    const data = await loadRoadData(endpoint, `table/v1/driving/${coords}?annotations=duration&generate_hints=false`);
     const { durations } = table.parse(data);
     if (durations.length !== points.length || durations.some((row) => row.length !== points.length)) {
       throw new Error("Incomplete road estimates");

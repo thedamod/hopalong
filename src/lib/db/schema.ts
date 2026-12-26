@@ -44,3 +44,8 @@ export const connection = pgTable("ride_connection", {
   index("connection_trip_b_idx").on(table.tripB),
   check("connection_pair_order", sql`${table.tripA} < ${table.tripB}`),
 ]);
+
+export const routingRateLimit = pgTable("routing_rate_limit", {
+  provider: text().primaryKey(),
+  nextRequestAt: timestamp("next_request_at", { withTimezone: true }).notNull().defaultNow(),
+});

@@ -22,6 +22,13 @@
       "when": 1798224509469,
       "tag": "0002_trip_seat_capacity",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798290838244,
+      "tag": "0003_routing_rate_limit",
+      "breakpoints": true
     }
   ]
 }

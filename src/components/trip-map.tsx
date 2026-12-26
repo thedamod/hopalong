@@ -213,7 +213,7 @@ export function TripMap({ direction, point, stops, picking, onPick, onToggle }: 
       {basemap === "local" && <span role="status" className="sr-only">Using the local Hyderabad map</span>}
       {canPick && <div className="map-attribution">
         <a href="https://openfreemap.org/" target="_blank" rel="noreferrer">OpenFreeMap</a> · <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a>
-        {driving && point && <> · <a href={`https://www.openstreetmap.org/fixthemap#map=14/${point.lat}/${point.lng}`} target="_blank" rel="noreferrer">Fix the map</a></>}
+        {driving && point && <> · <a href="https://project-osrm.org/" target="_blank" rel="noreferrer">OSRM</a> · <a href={`https://www.openstreetmap.org/fixthemap#map=14/${point.lat}/${point.lng}`} target="_blank" rel="noreferrer">Fix the map</a></>}
       </div>}
     </section>
   );
