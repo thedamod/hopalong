@@ -4,6 +4,7 @@ import { createCollection, useLiveQuery } from "@tanstack/react-db";
 import { queryCollectionOptions } from "@tanstack/query-db-collection";
 import type { QueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { answerRide, removeRide, revealContact } from "@/app/ride-actions";
 import { authClient } from "@/lib/auth-client";
@@ -120,6 +121,7 @@ export function RideWorkspace({ userId, queryClient, onUseTrip }: { userId: stri
                 <Button size="sm" variant="ghost" disabled={busy} onClick={() => void mutate(() => answerRide(item.id, "declined"))}>Decline</Button>
                 <Button size="sm" disabled={busy || full} onClick={() => void mutate(() => answerRide(item.id, "accepted"))}>Approve & share</Button>
               </>}
+              {item.status === "accepted" && <Button size="sm" asChild><Link href={`/messages?chat=${item.id}`}>Message</Link></Button>}
               {item.active && item.status === "accepted" && <Button size="sm" variant="outline" disabled={busy} onClick={() => void showContact(item)}>Contact</Button>}
             </RideRow>;
           })}

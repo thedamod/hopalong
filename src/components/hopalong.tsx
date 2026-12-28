@@ -336,6 +336,7 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
         <nav className="nav-actions" aria-label="Main navigation">
           <Link href="/about">About</Link>
           {user && onboarded && <a href="#my-trips">My rides</a>}
+          {user && onboarded && <Link href="/messages" className="nav-messages">Messages</Link>}
           <Button variant="outline" className="nav-account" onClick={() => open("account")}>{user ? "Account" : "Sign in"}</Button>
         </nav>
       </div>

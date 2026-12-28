@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, doublePrecision, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { check, doublePrecision, index, integer, jsonb, pgEnum, pgTable, serial, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import type { Point } from "../trips";
 import { user } from "./auth-schema";
 
@@ -49,3 +49,15 @@ export const routingRateLimit = pgTable("routing_rate_limit", {
   provider: text().primaryKey(),
   nextRequestAt: timestamp("next_request_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const rideMessage = pgTable("ride_message", {
+  id: uuid().primaryKey(),
+  sequence: serial().notNull().unique(),
+  connectionId: uuid("connection_id").notNull().references(() => connection.id, { onDelete: "cascade" }),
+  senderId: text("sender_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  body: text().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("ride_message_thread_idx").on(table.connectionId, table.sequence),
+  check("ride_message_body", sql`char_length(${table.body}) <= 2000 and ${table.body} ~ '[^[:space:]]'`),
+]);
