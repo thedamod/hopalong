@@ -441,13 +441,18 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
             <DialogTitle>{user ? onboarded ? "Your account" : "Add your phone number" : "Sign in to RYDE"}</DialogTitle>
             <DialogDescription>{user ? onboarded ? user.email : "Your number is shared only after you and another rider agree to connect." : "Use your Google account to post trips and connect with ride partners."}</DialogDescription>
           </DialogHeader>
+          {!user && <p id="signup-disclaimer" className="dialog-note">
+            <strong>Disclaimer.</strong> RYDE is an independent service with no official affiliation with BITS Pilani.
+            Riders are responsible for their own conduct. RYDE is not responsible for users’ actions or for incidents
+            arising from rides arranged through the platform.
+          </p>}
           {dialogError && <p className="inline-error" role="alert">{dialogError}</p>}
           {user ? <form className="account-form" onSubmit={submitPhone}>
             <label htmlFor="rider-phone" className="field-label">Phone number</label>
             <Input id="rider-phone" type="tel" autoComplete="tel" maxLength={32} placeholder="+91 98765 43210" value={phone} onChange={(event) => setPhone(event.target.value)} required />
             <Button type="submit" disabled={busy}>{busy ? "Saving…" : onboarded ? "Save number" : "Save and continue"}</Button>
             <SignOutButton onDone={() => { open(null); setOnboarded(false); setPhone(""); invalidate(); }} onError={() => setDialogError("Could not sign out. Try again.")} />
-          </form> : configured ? <Button type="button" disabled={busy} onClick={() => void signIn()}>Continue with Google</Button>
+          </form> : configured ? <Button type="button" disabled={busy} aria-describedby="signup-disclaimer" onClick={() => void signIn()}>Continue with Google</Button>
             : <p className="dialog-note">Google sign-in is unavailable in this demo.</p>}
         </>}
         {modal === "publish" && <form className="account-form" onSubmit={publish}>
