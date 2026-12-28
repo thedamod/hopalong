@@ -1,19 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowUp, ChevronLeft, MessageCircle } from "lucide-react";
+import { ArrowUp, MessageCircle } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { MESSAGE_LIMIT, type Chat, type ChatMessage, type MessagePage } from "@/lib/messages";
+import { ChatAvatar, ChatIdentity } from "./chat-identity";
 import { Button } from "./ui/button";
 
 function merge(previous: ChatMessage[], incoming: ChatMessage[]) {
   const messages = new Map(previous.map((message) => [message.id, message]));
   for (const message of incoming) messages.set(message.id, message);
   return [...messages.values()].sort((a, b) => a.sequence - b.sequence);
-}
-
-function initials(name: string) {
-  return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
 }
 
 function stamp(value: string, includeTime = false) {
@@ -146,7 +143,7 @@ export function MessagesWorkspace({ userId, initialInbox, chat, initialThread }:
         <nav aria-label="Conversations">
           {inbox.map((item) => (
             <Link key={item.id} className="chat-preview" href={`/messages?chat=${item.id}`} aria-current={chat?.id === item.id ? "page" : undefined}>
-              <span className="chat-avatar" aria-hidden="true">{initials(item.name)}</span>
+              <ChatAvatar name={item.name} />
               <div className="chat-preview-content">
                 <div className="chat-preview-title">
                   <strong>{item.name}</strong>
@@ -165,13 +162,9 @@ export function MessagesWorkspace({ userId, initialInbox, chat, initialThread }:
       </aside>
       {chat ? (
         <section className="chat-thread" aria-label={`Conversation with ${chat.name}`}>
-          <header className="chat-thread-header">
-            <Button asChild size="icon" className="chat-back">
-              <Link href="/messages" aria-label="Back to messages"><ChevronLeft /></Link>
-            </Button>
-            <span className="chat-avatar" aria-hidden="true">{initials(chat.name)}</span>
-            <div><h2>{chat.name}</h2><p>{chat.route}</p></div>
-          </header>
+          <div className="chat-thread-header">
+            <ChatIdentity name={chat.name} route={chat.route} />
+          </div>
           <div className="chat-scroll" ref={timeline} onScroll={(event) => {
             const node = event.currentTarget;
             follow.current = node.scrollHeight - node.clientHeight - node.scrollTop < 64;
