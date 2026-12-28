@@ -31,7 +31,7 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
       </div>
     </header>
     <main className="shell chat-main">
-      <h1>Messages</h1>
+      <h1 className="sr-only">Messages</h1>
       <MessagesWorkspace key={chat?.id ?? "inbox"} userId={user.id} initialInbox={inbox} chat={chat} initialThread={thread} />
     </main>
   </>;
