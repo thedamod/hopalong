@@ -31,12 +31,14 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
       </nav>
       {result.status !== "ready" ? <p className="empty-message" role="status">{result.status === "unconfigured" ? "Analytics data isn’t connected yet." : "Analytics is currently unavailable."}</p> : <>
         <dl className="traffic-totals">
-          <div><dt>Visitors</dt><dd>{formatCount(result.report.totals.visitors)}</dd></div>
+          <div><dt>Visitors</dt><dd>{result.report.totals.visitors === null ? "—" : formatCount(result.report.totals.visitors)}</dd></div>
           <div><dt>Page views</dt><dd>{formatCount(result.report.totals.pageviews)}</dd></div>
         </dl>
+        {result.report.totals.visitors === null && <p className="empty-message">Unique visitor total is temporarily unavailable from Vercel.</p>}
         <section className="traffic-section" aria-labelledby="daily-traffic-title">
           <div className="section-heading"><div><h2 id="daily-traffic-title">Daily page views</h2><p>UTC</p></div></div>
-          {result.report.totals.pageviews === 0 ? <p className="empty-message">No traffic recorded in this period.</p> : <>
+          {result.report.totals.pageviews === 0 ? <p className="empty-message">No traffic recorded in this period.</p>
+            : !result.report.days.length ? <p className="empty-message">Daily breakdown is temporarily unavailable from Vercel.</p> : <>
             <div className="traffic-chart" style={{ gridTemplateColumns: `repeat(${result.report.days.length}, minmax(0, 1fr))` }} role="img" aria-label="Daily page views">
               {result.report.days.map(day => {
                 const maximum = Math.max(1, ...result.report.days.map(row => row.pageviews));
