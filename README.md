@@ -40,6 +40,20 @@ users and unverified accounts cannot access admin controls.
 
 Run the allowlist tests with `node --experimental-strip-types --test tests/admin-access.test.mjs`.
 
+## Web Analytics
+
+Enable Web Analytics for RYDE in its Vercel project settings. The root layout
+includes the official Next.js Analytics component, excluding admin routes and
+stripping query strings and fragments before sending events.
+
+For the admin **Analytics** tab, configure `VERCEL_ANALYTICS_PROJECT_ID`,
+`VERCEL_ANALYTICS_TEAM_ID` (for a team project), and a server-only
+`VERCEL_ANALYTICS_TOKEN` in Vercel. Use a project-scoped access token for RYDE
+with a limited expiry; never commit it or expose it as a `NEXT_PUBLIC_` value.
+The tab uses the documented Vercel Web Analytics API, with 7- and 30-day
+production traffic windows, unique visitors, page views and top pages. It
+reports unavailable data rather than inventing values.
+
 ## Matching and contact sharing
 
 The BITS Hyderabad main gate is the campus endpoint. Riders choose a direction, an off-campus point, and a departure time in India Standard Time. Searches suggest rides with open seats departing up to **2 hours before or after** the selected time (inclusive), ordered by how close they are to the selected date and time. If no rides fall within that window, the search explains this and shows other upcoming departures along the same route, ordered by time proximity. All results travel in the same direction and have a stop within **3 km** of the off-campus point. The radius is measured straight-line. The map’s dashed line identifies the two endpoints.
