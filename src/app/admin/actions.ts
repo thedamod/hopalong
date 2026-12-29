@@ -1,0 +1,33 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { currentAdmin } from "@/lib/admin-auth";
+import { adminCancelRide, adminRemoveRider } from "@/lib/db/admin-rides";
+import { RideError } from "@/lib/db/rides";
+
+type Result = { ok: true } | { ok: false; error: string };
+
+async function moderate(operation: () => Promise<void>): Promise<Result> {
+  try {
+    // Every mutation must independently authenticate and authorize the caller.
+    if (!(await currentAdmin())) return { ok: false, error: "Admin access required." };
+    await operation();
+    revalidatePath("/admin");
+    revalidatePath("/");
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof RideError) return { ok: false, error: error.message };
+    if (error instanceof z.ZodError) return { ok: false, error: "Invalid ride or rider." };
+    console.error("Admin moderation failed", error instanceof Error ? error.name : "Unknown error");
+    return { ok: false, error: "Could not update this ride. Try again." };
+  }
+}
+
+export async function cancelManagedRide(rideId: string) {
+  return moderate(() => adminCancelRide(z.uuid().parse(rideId)));
+}
+
+export async function removeManagedRider(rideId: string, connectionId: string) {
+  return moderate(() => adminRemoveRider(z.uuid().parse(rideId), z.uuid().parse(connectionId)));
+}

@@ -25,6 +25,7 @@ type Endpoint = "pickup" | "drop-off";
 type Props = {
   user: { id: string; name: string; email: string; phone: string | null } | null;
   configured: boolean;
+  admin: boolean;
   examples: Match[];
   suggestedDate: string;
   today: string;
@@ -32,7 +33,7 @@ type Props = {
   failedSignIn: boolean;
 };
 
-export function HopAlong({ user, configured, examples, suggestedDate, today, dateLimit, failedSignIn }: Props) {
+export function HopAlong({ user, configured, admin, examples, suggestedDate, today, dateLimit, failedSignIn }: Props) {
   const router = useRouter();
   const [workspaceClient] = useState(() => new QueryClient());
   const [direction, setDirection] = useState<Direction>("from-campus");
@@ -335,6 +336,7 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
         <strong className="brand">RYDE</strong>
         <nav className="nav-actions" aria-label="Main navigation">
           <Link href="/about">About</Link>
+          {admin && <Link href="/admin" className="nav-admin">Admin</Link>}
           {user && onboarded && <a href="#my-trips">My rides</a>}
           {user && onboarded && <Link href="/messages" className="nav-messages">Messages</Link>}
           <Button variant="outline" className="nav-account" onClick={() => open("account")}>{user ? "Account" : "Sign in"}</Button>
