@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, exists, gt, inArray, isNull, lte, ne, notExists, or, sql, type SQLWrapper } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "./index";
+import { departureMinutesApart } from "../ride-suggestions";
 import { connection, profile, trip, user } from "./schema";
 import { CAMPUS, DAYS_AHEAD, distanceKm, findNearbyStops, MATCH_KM, stopError, type Connection, type Draft, type Match, type Trip, type Workspace } from "../trips";
 
@@ -103,7 +104,7 @@ export async function searchRides(userId: string, draft: Draft): Promise<Match[]
     const nearby = findNearbyStops(draft.point, ride);
     return nearby.length ? [{
       ...ride, nearby, name: row.name,
-      minutes: Math.ceil(Math.abs(row.trip.leavesAt.getTime() - date.getTime()) / 60000),
+      minutes: departureMinutesApart(row.trip.leavesAt.getTime(), date.getTime()),
     }] : [];
   });
 }

@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import { estimateRide } from "@/app/ride-actions";
 import type { RoadTimes as Durations } from "@/lib/road-estimates";
 import { CAMPUS, tripDate, type Draft, type Match, type NearbyStop } from "@/lib/trips";
+import { MATCH_WINDOW_MINUTES } from "@/lib/ride-suggestions";
 import { RideRow } from "./ride-workspace";
 import { Button } from "./ui/button";
 
@@ -96,7 +97,7 @@ export function MatchRide({ draft, match, onRequest, disabled }: { draft: Draft;
   }
 
   const sameDay = tripDate(match.leavesAt) === tripDate(draft.leavesAt);
-  const timeDifference = match.minutes === 0 ? "Same departure" : sameDay ? `${match.minutes} min apart` : null;
+  const timeDifference = match.minutes === 0 ? "Same departure" : sameDay || match.minutes <= MATCH_WINDOW_MINUTES ? `${match.minutes} min apart` : null;
   const stopLabel = draft.direction === "to-campus" ? "Pickup" : "Drop-off";
 
   return (
