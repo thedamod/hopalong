@@ -1,3 +1,5 @@
+import "leaflet/dist/leaflet.css";
+import "maplibre-gl/dist/maplibre-gl.css";
 import { HopAlong } from "@/components/hopalong";
 import { authConfigured, currentUser } from "@/lib/auth";
 import { isAdmin } from "@/lib/admin-auth";
@@ -6,7 +8,7 @@ import { DAYS_AHEAD, exampleTrips, localTripTime } from "@/lib/trips";
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ signin?: string }> }) {
   const [params, session] = await Promise.all([searchParams, currentUser()]);
-  const user = session ? { id: session.id, name: session.name, email: session.email, phone: await riderPhone(session.id) } : null;
+  const user = session ? { id: session.id, email: session.email, phone: await riderPhone(session.id) } : null;
   const examples = authConfigured ? [] : exampleTrips();
   const now = new Date();
   return <HopAlong

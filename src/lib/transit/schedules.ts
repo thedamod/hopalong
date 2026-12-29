@@ -443,12 +443,17 @@ export function scheduledTransit(from: Point, to: Point, leavesAt: string, maxLe
 
   for (let stop = 0; stop < stopCount; stop++) {
     const point = index.points[stop];
-    const startKm = distanceKm(from, point);
+    // One degree of latitude spans over 110 km. Skip distant stops before
+    // evaluating either great-circle distance.
+    const nearFrom = Math.abs(from.lat - point.lat) <= WALK_KM / 110;
+    const nearTo = Math.abs(to.lat - point.lat) <= WALK_KM / 110;
+    if (!nearFrom && !nearTo) continue;
+    const startKm = nearFrom ? distanceKm(from, point) : Infinity;
     if (startKm <= WALK_KM) {
       const walk = walkSeconds(startKm);
       originStops.push({ stop, time: start + walk, walk });
     }
-    const endKm = distanceKm(to, point);
+    const endKm = nearTo ? distanceKm(to, point) : Infinity;
     if (endKm <= WALK_KM) destination.set(stop, walkSeconds(endKm));
   }
   if (!originStops.length || !destination.size) return [];
@@ -496,6 +501,9 @@ export function scheduledTransit(from: Point, to: Point, leavesAt: string, maxLe
     for (const [rpIdx, startPos] of queue) {
       const rp = index.routePatterns[rpIdx];
       if (!rp.trips.length) continue;
+      // No more transfers are possible on the final leg. Only lines that
+      // stop within walking distance of the destination can produce a result.
+      if (round === rounds && !rp.stops.some((stop) => destination.has(stop))) continue;
 
       for (const priorMetro of priorStates) {
         const nextMetro: 0 | 1 = priorMetro === 1 || rp.mode === "metro" ? 1 : 0;

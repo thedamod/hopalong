@@ -3,7 +3,7 @@
 import { useId, useState } from "react";
 import { estimateRide } from "@/app/ride-actions";
 import type { RoadTimes as Durations } from "@/lib/road-estimates";
-import { CAMPUS, tripDate, type Draft, type Match, type NearbyStop } from "@/lib/trips";
+import { CAMPUS, tripDate, type Draft, type MatchSummary } from "@/lib/trips";
 import { MATCH_WINDOW_MINUTES } from "@/lib/ride-suggestions";
 import { RideRow } from "./ride-workspace";
 import { Button } from "./ui/button";
@@ -13,7 +13,7 @@ function minutes(seconds: number | null) {
   return seconds === 0 ? "0 min" : `≈ ${Math.max(1, Math.round(seconds / 60))} min`;
 }
 
-function DriveDiagram({ draft, match, data }: { draft: Draft; match: Match; data: Durations }) {
+function DriveDiagram({ draft, match, data }: { draft: Draft; match: MatchSummary; data: Durations }) {
   const toCampus = draft.direction === "to-campus";
   const stop = toCampus ? "pickup" : "drop-off";
   const orders = [
@@ -70,8 +70,9 @@ function stopDistance(km: number) {
   return km < 1 ? `${Math.max(1, Math.round(km * 1000))} m away` : `${km.toFixed(1)} km away`;
 }
 
-export function MatchRide({ draft, match, onRequest, disabled }: { draft: Draft; match: Match; onRequest?: (stop: NearbyStop) => void; disabled?: boolean }) {
+export function MatchRide({ draft, match, onRequest, disabled }: { draft: Draft; match: MatchSummary; onRequest?: (stop: { index: number; label: string }) => void; disabled?: boolean }) {
   const timesId = useId();
+  const stopName = (index: number) => index === 0 ? match.point.label : match.stops[index - 1].label;
   const [selectedIndex, setSelectedIndex] = useState(match.nearby[0].index);
   const selected = match.nearby.find((stop) => stop.index === selectedIndex) ?? match.nearby[0];
   const [data, setData] = useState<Estimate>();
@@ -110,16 +111,16 @@ export function MatchRide({ draft, match, onRequest, disabled }: { draft: Draft;
             setData(undefined);
             setExpanded(false);
           }}>
-            {match.nearby.map((stop) => <option key={stop.index} value={stop.index}>{stop.point.label} · {stopDistance(stop.km)}</option>)}
+            {match.nearby.map((stop) => <option key={stop.index} value={stop.index}>{stopName(stop.index)} · {stopDistance(stop.km)}</option>)}
           </select>
-        </label> : selected.index > 0 && <p>{stopLabel} · {selected.point.label}</p>
+        </label> : selected.index > 0 && <p>{stopLabel} · {stopName(selected.index)}</p>
       }>
         {hasDriveTimes && (
           <Button size="sm" variant="outline" disabled={busy} aria-expanded={expanded && !busy} aria-controls={timesId} onClick={() => void load()}>
             {busy ? "Checking drive times…" : data === null ? "Retry drive times" : expanded ? "Hide drive times" : "Drive times"}
           </Button>
         )}
-        {onRequest && <Button size="sm" variant="outline" disabled={disabled} onClick={() => onRequest(selected)}>Request to join</Button>}
+        {onRequest && <Button size="sm" variant="outline" disabled={disabled} onClick={() => onRequest({ index: selected.index, label: stopName(selected.index) })}>Request to join</Button>}
       </RideRow>
       {hasDriveTimes && <div id={timesId} className="road-times" hidden={!expanded || busy}>
         {data?.kind === "comparison" && <DriveDiagram draft={draft} match={match} data={data.data} />}

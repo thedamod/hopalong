@@ -35,14 +35,14 @@ export default async function AdminPage({ searchParams }: {
     <header className="site-header">
       <div className="site-nav shell">
         <Link href="/" className="brand">RYDE</Link>
-        <nav className="nav-actions" aria-label="Main navigation"><Link href="/">Find a ride</Link><Link href="/admin" aria-current="page">Admin</Link></nav>
+        <nav className="nav-actions" aria-label="Main navigation"><Link href="/">Find a ride</Link><Link prefetch={false} href="/admin" aria-current="page">Admin</Link></nav>
       </div>
     </header>
     <main className="shell main-content admin-content">
       <div className="admin-heading"><h1>Ride admin</h1><p>Departures in IST</p></div>
       <AdminTabs active="rides" />
       <nav className="admin-filters" aria-label="Filter rides">
-        {filters.map((entry) => <Link key={entry.value} href={pageURL(entry.value)}
+        {filters.map((entry) => <Link prefetch={false} key={entry.value} href={pageURL(entry.value)}
           aria-current={filter === entry.value ? "page" : undefined}>{entry.label}</Link>)}
       </nav>
       {!rides.length && <p className="empty-message">No rides to show.</p>}
@@ -80,8 +80,8 @@ export default async function AdminPage({ searchParams }: {
       </div>
       {(page > 1 || hasMore) && <nav className="admin-pagination" aria-label="Ride pages">
         <span>Page {page}</span>
-        {page > 1 && <Button asChild size="sm" variant="outline"><Link href={pageURL(filter, page - 1)}>Previous</Link></Button>}
-        {hasMore && <Button asChild size="sm" variant="outline"><Link href={pageURL(filter, page + 1)}>Next</Link></Button>}
+        {page > 1 && <Button asChild size="sm" variant="outline"><Link prefetch={false} href={pageURL(filter, page - 1)}>Previous</Link></Button>}
+        {hasMore && <Button asChild size="sm" variant="outline"><Link prefetch={false} href={pageURL(filter, page + 1)}>Next</Link></Button>}
       </nav>}
     </main>
   </>;

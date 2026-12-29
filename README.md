@@ -1,6 +1,6 @@
 # RYDE
 
-RYDE helps people sharing a cab to or from BITS Hyderabad find each other. Campus rides, together. It’s a single Next.js app with shadcn/ui, Better Auth and Google OAuth, a TanStack DB workspace, and Drizzle on PostgreSQL.
+RYDE helps people sharing a cab to or from BITS Hyderabad find each other. Campus rides, together. It’s a single Next.js app with shadcn/ui, Better Auth and Google OAuth, a TanStack Query workspace, and Drizzle on PostgreSQL.
 
 ## Run locally
 
@@ -95,11 +95,28 @@ If tiles or WebGL are unavailable, the picker uses the bundled Hyderabad map. Bo
 
 Place autocomplete uses [Photon](https://github.com/komoot/photon) to look up OpenStreetMap names and addresses, with a bias toward Hyderabad. Local development uses Photon’s public demo for occasional searches. For production, set `PHOTON_URL` to a Photon instance you operate or have permission to use. Popular destinations and map pins remain available if search is offline.
 
+## Network usage
+
+Visible ride lists refresh every 15 seconds and chat refreshes every 4 seconds.
+After one minute without interaction, the intervals increase to 60 and 20 seconds
+respectively. Hidden tabs, offline browsers and offscreen ride lists pause polling.
+Posting, requesting and responding to rides still refresh My rides immediately.
+
+The server authenticates each feed request and returns an empty 304 response
+when its contents match the client’s version. Conversations start with the latest
+20 messages. Load earlier retrieves up to 50 more at a time. Message updates send
+only missing entries when the current and previous message windows overlap.
+
+Successful map, place and timetable lookups can be reused in memory for ten
+minutes. Map routes use full-resolution polyline6, and the fallback image loads
+only if the live map fails. Each warm instance can reuse an admin traffic report
+for up to one minute. Private feeds and sessions stay out of shared caches.
+
 ## Checks
 
 ```sh
 npm run lint
 npm run typecheck
-node --experimental-strip-types --test tests/ride-suggestions.test.mjs
+node --experimental-strip-types --test tests/*.test.mjs
 npm run build
 ```

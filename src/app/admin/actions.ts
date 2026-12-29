@@ -14,7 +14,6 @@ async function moderate(operation: () => Promise<void>): Promise<Result> {
     if (!(await currentAdmin())) return { ok: false, error: "Admin access required." };
     await operation();
     revalidatePath("/admin");
-    revalidatePath("/");
     return { ok: true };
   } catch (error) {
     if (error instanceof RideError) return { ok: false, error: error.message };

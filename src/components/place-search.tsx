@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
+import { lookupCache } from "@/lib/lookup-cache";
 import { LANDMARKS, type Point } from "@/lib/trips";
 import { Combobox, ComboboxInput, ComboboxItem, ComboboxList } from "./ui/combobox";
 
 type Place = Point & { detail: string };
+const searches = lookupCache<Place[]>(64);
 type SearchResult = { query: string; places: Place[]; failed: boolean };
 
 export function PlaceSearch({ label, onSelect, children }: { label: string; onSelect: (point: Point) => void; children?: ReactNode }) {
@@ -16,6 +18,12 @@ export function PlaceSearch({ label, onSelect, children }: { label: string; onSe
 
   useEffect(() => {
     if (query.length < 3) return;
+    const key = query.toLowerCase();
+    const cached = searches.get(key);
+    if (cached) {
+      const frame = requestAnimationFrame(() => setResult({ query, places: cached, failed: false }));
+      return () => cancelAnimationFrame(frame);
+    }
     const controller = new AbortController();
     let timer = window.setTimeout(() => void search(true), 650);
 
@@ -37,7 +45,10 @@ export function PlaceSearch({ label, onSelect, children }: { label: string; onSe
         }
         if (!response.ok) throw new Error("Place search failed");
         const { places }: { places: Place[] } = await response.json();
-        if (!controller.signal.aborted) setResult({ query, places, failed: false });
+        if (!controller.signal.aborted) {
+          searches.set(key, places);
+          setResult({ query, places, failed: false });
+        }
       } catch {
         if (!controller.signal.aborted) setResult({ query, places: [], failed: true });
       }

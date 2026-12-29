@@ -7,9 +7,10 @@ import type { TrafficPeriod } from "@/lib/traffic-data";
 
 export const metadata = { title: "Analytics | RYDE", robots: { index: false, follow: false } };
 
-const dateLabel = (day: string) => new Intl.DateTimeFormat("en-IN", {
+const dateFormatter = new Intl.DateTimeFormat("en-IN", {
   day: "numeric", month: "short", timeZone: "UTC",
-}).format(new Date(day + "T00:00:00Z"));
+});
+const dateLabel = (day: string) => dateFormatter.format(new Date(day + "T00:00:00Z"));
 const formatCount = (value: number) => value.toLocaleString("en-IN");
 
 export default async function AdminAnalyticsPage({ searchParams }: { searchParams: Promise<{ range?: string }> }) {
@@ -17,17 +18,18 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
   if (!admin) notFound();
   const period: TrafficPeriod = query.range === "30" ? 30 : 7;
   const result = await getVercelTraffic(period);
+  const maximum = result.status === "ready" ? Math.max(1, ...result.report.days.map(row => row.pageviews)) : 1;
 
   return <>
     <header className="site-header"><div className="site-nav shell">
       <Link href="/" className="brand">RYDE</Link>
-      <nav className="nav-actions" aria-label="Main navigation"><Link href="/">Find a ride</Link><Link href="/admin" aria-current="page">Admin</Link></nav>
+      <nav className="nav-actions" aria-label="Main navigation"><Link href="/">Find a ride</Link><Link prefetch={false} href="/admin" aria-current="page">Admin</Link></nav>
     </div></header>
     <main className="shell main-content admin-content">
       <div className="admin-heading"><h1>Analytics</h1><p>Vercel Web Analytics</p></div>
       <AdminTabs active="analytics" />
       <nav className="admin-filters" aria-label="Analytics period">
-        {([7, 30] as const).map(days => <Link key={days} href={`/admin/analytics?range=${days}`} aria-current={period === days ? "page" : undefined}>Last {days} days</Link>)}
+        {([7, 30] as const).map(days => <Link prefetch={false} key={days} href={`/admin/analytics?range=${days}`} aria-current={period === days ? "page" : undefined}>Last {days} days</Link>)}
       </nav>
       {result.status !== "ready" ? <p className="empty-message" role="status">{result.status === "unconfigured" ? "Analytics data isn’t connected yet." : "Analytics is currently unavailable."}</p> : <>
         <dl className="traffic-totals">
@@ -39,7 +41,6 @@ export default async function AdminAnalyticsPage({ searchParams }: { searchParam
           {result.report.totals.pageviews === 0 ? <p className="empty-message">No traffic recorded in this period.</p> : <>
             <div className="traffic-chart" style={{ gridTemplateColumns: `repeat(${result.report.days.length}, minmax(0, 1fr))` }} role="img" aria-label="Daily page views">
               {result.report.days.map(day => {
-                const maximum = Math.max(1, ...result.report.days.map(row => row.pageviews));
                 return <div className="traffic-column" key={day.day} title={`${dateLabel(day.day)}: ${formatCount(day.pageviews)} page views`}>
                   <span style={{ height: `${day.pageviews / maximum * 100}%`, minHeight: day.pageviews ? 2 : 0 }} />
                   <span className="sr-only">{dateLabel(day.day)}: {formatCount(day.pageviews)} page views</span>

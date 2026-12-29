@@ -1,12 +1,12 @@
 "use server";
 
-import { parsePhoneNumberFromString } from "libphonenumber-js/max";
 import { z } from "zod";
+import { privateTag } from "@/lib/private-response";
 import { currentUser } from "@/lib/auth";
-import { notifyRideOwner } from "@/lib/ride-mailer";
 import { cancelRide, decideRide, publishRide, readContact, requestRide, RideError, riderPhone, savePhone, searchRides } from "@/lib/db/rides";
 import { itineraryEstimates, roadEstimates } from "@/lib/road-estimates";
-import { CAMPUS, draftSchema, MAX_STOPS, MAX_VACANCIES, type Draft } from "@/lib/trips";
+import { draftSchema } from "@/lib/trip-schemas";
+import { CAMPUS, matchSummary, MAX_STOPS, MAX_VACANCIES, type Draft } from "@/lib/trips";
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -27,6 +27,7 @@ async function run<T>(operation: (userId: string) => Promise<T>, needsPhone = tr
 export async function updatePhone(value: string) {
   return run(async (userId) => {
     if (typeof value !== "string" || value.length > 32) throw new RideError("Enter a valid phone number.");
+    const { parsePhoneNumberFromString } = await import("libphonenumber-js/max");
     const phone = parsePhoneNumberFromString(value, { defaultCountry: "IN", extract: false });
     if (!phone?.isValid() || phone.ext) throw new RideError("Enter a valid phone number, including the country code for numbers outside India.");
     await savePhone(userId, phone.number);
@@ -34,15 +35,20 @@ export async function updatePhone(value: string) {
   }, false);
 }
 
-export async function findRides(draft: Draft) {
-  return run((userId) => searchRides(userId, draftSchema.parse(draft)));
+export async function findRides(draft: Draft, previousTag?: string) {
+  return run(async (userId) => {
+    const matches = await searchRides(userId, draftSchema.parse(draft));
+    const rides = matches.map(matchSummary);
+    const tag = privateTag(userId, JSON.stringify(rides));
+    return tag === previousTag ? null : { rides, tag };
+  });
 }
 
 export async function estimateRide(draft: Draft, targetId: string, stopIndex = 0) {
   return run(async (userId) => {
     const trip = draftSchema.parse(draft);
     const id = z.uuid().parse(targetId);
-    const match = (await searchRides(userId, trip)).find((ride) => ride.id === id);
+    const [match] = await searchRides(userId, trip, id);
     const selected = match?.nearby.find((stop) => stop.index === stopIndex);
     if (!match || !selected) throw new RideError("That stop is no longer a match.");
     if (match.stops.length || trip.stops?.length) {
@@ -66,7 +72,10 @@ export async function connectRide(draft: Draft, targetId: string, stopIndex = 0)
   return run(async (userId) => {
     const notification = await requestRide(userId, draftSchema.parse(draft), z.uuid().parse(targetId), z.int().min(0).max(MAX_STOPS).parse(stopIndex));
     // Only a newly committed connection sends mail. Never roll back a request on SMTP failure.
-    if (notification) await notifyRideOwner(notification);
+    if (notification) {
+      const { notifyRideOwner } = await import("@/lib/ride-mailer");
+      await notifyRideOwner(notification);
+    }
   });
 }
 

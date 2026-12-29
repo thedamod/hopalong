@@ -11,3 +11,15 @@ export type Chat = {
   lastAt: string | null;
   active: boolean;
 };
+
+export const RECENT_MESSAGES = 20;
+
+// A page can contain gaps (other chats share the sequence). Only omit rows the
+// client actually holds. No overlap means we need the normal paginated response.
+export function missingMessages(sequences: number[], known: string | null) {
+  if (!known || known.length > RECENT_MESSAGES * 11) return null;
+  const received = new Set(known.split(",").map(Number));
+  const page = sequences.slice(0, RECENT_MESSAGES);
+  const missing = page.filter((sequence) => !received.has(sequence));
+  return missing.length === page.length ? null : missing;
+}

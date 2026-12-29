@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { ArrowUp, MessageCircle } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import { MESSAGE_LIMIT, type Chat, type ChatMessage, type MessagePage } from "@/lib/messages";
+import { feedReader, pollVisible } from "@/lib/polling";
+import { MESSAGE_LIMIT, RECENT_MESSAGES, type Chat, type ChatMessage, type MessagePage } from "@/lib/messages";
 import { ChatAvatar, ChatIdentity } from "./chat-identity";
 import { Button } from "./ui/button";
 
@@ -24,9 +25,10 @@ function stamp(value: string, includeTime = false) {
   return includeTime ? `${day}, ${time}` : today ? time : day;
 }
 
-export function MessagesWorkspace({ userId, initialInbox, chat, initialThread }: {
+export function MessagesWorkspace({ userId, initialInbox, chat, initialThread, initialTag }: {
   userId: string;
   initialInbox: Chat[];
+  initialTag: string;
   chat: Chat | null;
   initialThread: MessagePage | null;
 }) {
@@ -45,20 +47,20 @@ export function MessagesWorkspace({ userId, initialInbox, chat, initialThread }:
   const endpoint = chat ? `/api/messages?chat=${chat.id}` : "/api/messages";
   const { messages, hasOlder } = thread;
   const lastId = messages.at(-1)?.id;
+  const known = useRef("");
+  useLayoutEffect(() => {
+    known.current = messages.slice(-RECENT_MESSAGES).map(({ sequence }) => sequence).join(",");
+  }, [messages]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    let pending = false;
-    async function refresh() {
-      if (document.hidden || pending) return;
-      pending = true;
+    const read = feedReader<{ inbox: Chat[]; thread: MessagePage | null; active?: boolean }>(endpoint, initialTag);
+    return pollVisible(async (signal) => {
       try {
-        const response = await fetch(endpoint, { signal: controller.signal, cache: "no-store" });
-        if (!response.ok) throw new Error();
-        const data: { inbox: Chat[]; thread: MessagePage | null; active?: boolean } = await response.json();
-        if (controller.signal.aborted) return;
-        setInbox(data.inbox);
+        const data = await read(signal, known.current ? { "X-Message-Window": known.current } : {});
+        if (signal.aborted) return;
         setDisconnected(false);
+        if (!data) return;
+        setInbox(data.inbox);
         if (typeof data.active === "boolean") setActive(data.active);
         const latest = data.thread;
         if (latest) setThread((previous) => {
@@ -68,20 +70,10 @@ export function MessagesWorkspace({ userId, initialInbox, chat, initialThread }:
           return { ...previous, messages: merge(previous.messages, latest.messages) };
         });
       } catch {
-        if (!controller.signal.aborted) setDisconnected(true);
-      } finally {
-        pending = false;
+        if (!signal.aborted) setDisconnected(true);
       }
-    }
-
-    const timer = window.setInterval(refresh, 4000);
-    document.addEventListener("visibilitychange", refresh);
-    return () => {
-      controller.abort();
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", refresh);
-    };
-  }, [endpoint]);
+    }, 4_000, 20_000);
+  }, [endpoint, initialTag]);
 
   useLayoutEffect(() => {
     const node = timeline.current;
@@ -142,7 +134,7 @@ export function MessagesWorkspace({ userId, initialInbox, chat, initialThread }:
       <aside className="chat-inbox" aria-label="Inbox">
         <nav aria-label="Conversations">
           {inbox.map((item) => (
-            <Link key={item.id} className="chat-preview" href={`/messages?chat=${item.id}`} aria-current={chat?.id === item.id ? "page" : undefined}>
+            <Link prefetch={false} key={item.id} className="chat-preview" href={`/messages?chat=${item.id}`} aria-current={chat?.id === item.id ? "page" : undefined}>
               <ChatAvatar name={item.name} />
               <div className="chat-preview-content">
                 <div className="chat-preview-title">

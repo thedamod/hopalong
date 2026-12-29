@@ -1,8 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { authClient } from "@/lib/auth-client";
 import { answerRide } from "@/app/ride-actions";
 import { Button } from "@/components/ui/button";
 
@@ -13,6 +11,7 @@ export function RequestSignIn({ callbackPath, failed }: { callbackPath: string; 
     setBusy(true);
     setError("");
     try {
+      const { authClient } = await import("@/lib/auth-client");
       const response = await authClient.signIn.social({
         provider: "google", callbackURL: callbackPath, errorCallbackURL: callbackPath + "&signin=failed",
       });
@@ -27,7 +26,6 @@ export function RequestSignIn({ callbackPath, failed }: { callbackPath: string; 
 }
 
 export function ConfirmRequest({ id, decision, label }: { id: string; decision: "approve" | "decline"; label: string }) {
-  const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [complete, setComplete] = useState(false);
@@ -38,7 +36,6 @@ export function ConfirmRequest({ id, decision, label }: { id: string; decision: 
       const result = await answerRide(id, decision === "approve" ? "accepted" : "declined");
       if (!result.ok) { setError(result.error); return; }
       setComplete(true);
-      router.refresh();
     } catch { setError("Could not update this request. Try again."); }
     finally { setBusy(false); }
   }

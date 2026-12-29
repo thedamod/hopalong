@@ -1,18 +1,16 @@
 "use client";
 
-import { createCollection, useLiveQuery } from "@tanstack/react-db";
-import { queryCollectionOptions } from "@tanstack/query-db-collection";
-import type { QueryClient } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { useQuery, type QueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { answerRide, removeRide, revealContact } from "@/app/ride-actions";
-import { authClient } from "@/lib/auth-client";
-import { endpoints, tripDate, tripTime, type Connection, type Trip, type Workspace } from "@/lib/trips";
+import { feedReader, pollVisible } from "@/lib/polling";
+import { endpoints, tripDate, tripTime, type Connection, type RideSummary, type Trip, type Workspace } from "@/lib/trips";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
 
-export function RideRow({ trip, children, person, status, detail, extra, leavesAt = trip.leavesAt }: { trip: Trip; children?: ReactNode; person?: string; status?: string; detail?: string; extra?: ReactNode; leavesAt?: string }) {
+export function RideRow({ trip, children, person, status, detail, extra, leavesAt = trip.leavesAt }: { trip: RideSummary; children?: ReactNode; person?: string; status?: string; detail?: string; extra?: ReactNode; leavesAt?: string }) {
   const [from, to] = endpoints(trip.direction, trip.point);
   const seats = trip.availableSeats;
   const seatLabel = trip.upcoming && seats !== null
@@ -33,33 +31,27 @@ export function RideRow({ trip, children, person, status, detail, extra, leavesA
   );
 }
 
-type Entry = { id: string; kind: "trip"; value: Trip } | { id: string; kind: "connection"; value: Connection };
-
 export function RideWorkspace({ userId, queryClient, onUseTrip }: { userId: string; queryClient: QueryClient; onUseTrip: (trip: Trip) => void }) {
-  const [collection] = useState(() => createCollection(queryCollectionOptions({
+  const section = useRef<HTMLElement>(null);
+  const [read] = useState(() => feedReader<Workspace>("/api/workspace"));
+  const feed = useQuery({
     queryKey: ["workspace", userId],
-    queryClient,
-    enabled: typeof window !== "undefined",
-    queryFn: async (): Promise<Entry[]> => {
-      const response = await fetch("/api/workspace", { cache: "no-store" });
-      if (!response.ok) throw new Error("Could not load your trips.");
-      const workspace: Workspace = await response.json();
-      return [
-        ...workspace.trips.map((value): Entry => ({ id: `trip-${value.id}`, kind: "trip", value })),
-        ...workspace.connections.map((value): Entry => ({ id: `connection-${value.id}`, kind: "connection", value })),
-      ];
+    queryFn: async ({ signal, queryKey }) => {
+      const data = await read(signal);
+      return data ?? queryClient.getQueryData<Workspace>(queryKey)!;
     },
-    getKey: (entry) => entry.id,
-    refetchInterval: 15000,
     retry: false,
-  })));
-  const feed = useLiveQuery(collection);
+    staleTime: 15_000,
+  }, queryClient);
+  const { refetch } = feed;
+  useEffect(() => pollVisible(async () => {
+    await refetch({ cancelRefetch: false });
+  }, 15_000, 60_000, section.current), [refetch]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [cancel, setCancel] = useState<Trip | null>(null);
   const [contact, setContact] = useState<{ phone: string; name: string } | null>(null);
-  const trips = (feed.data ?? []).flatMap((entry) => entry.kind === "trip" ? [entry.value] : []);
-  const connections = (feed.data ?? []).flatMap((entry) => entry.kind === "connection" ? [entry.value] : []);
+  const { trips = [], connections = [] } = feed.data ?? {};
 
   async function mutate(action: () => Promise<{ ok: true } | { ok: false; error: string }>) {
     setBusy(true);
@@ -68,7 +60,7 @@ export function RideWorkspace({ userId, queryClient, onUseTrip }: { userId: stri
       const result = await action();
       if (!result.ok) { setError(result.error); return; }
       setCancel(null);
-      await collection.utils.refetch();
+      await refetch();
     } finally { setBusy(false); }
   }
 
@@ -85,17 +77,17 @@ export function RideWorkspace({ userId, queryClient, onUseTrip }: { userId: stri
   const activeRequests = new Set(connections
     .filter((item) => item.active && !item.incoming && item.status !== "declined")
     .map((item) => item.ownTripId));
-  const loadError = feed.isLoadingError && !feed.data?.length;
+  const loadError = feed.isLoadingError;
 
   return (
-    <section className="workspace-sections" id="my-trips" aria-labelledby="my-rides-title" tabIndex={-1}>
+    <section ref={section} className="workspace-sections" id="my-trips" aria-labelledby="my-rides-title" tabIndex={-1}>
       {error && <p className="inline-error" role="alert">{error}</p>}
       <div>
         <div className="section-heading"><h2 id="my-rides-title">My rides</h2></div>
         {feed.isLoading && <p className="empty-message" role="status">Loading your rides…</p>}
         {loadError && <div className="empty-message" role="alert">
           Could not load your rides.{" "}
-          <Button size="sm" variant="outline" onClick={() => void collection.utils.refetch()}>Try again</Button>
+          <Button size="sm" variant="outline" onClick={() => void refetch()}>Try again</Button>
         </div>}
         {!feed.isLoading && !loadError && !trips.length && <p className="empty-message">No rides posted yet.</p>}
         {trips.length > 0 && <div className="ride-list">
@@ -121,7 +113,7 @@ export function RideWorkspace({ userId, queryClient, onUseTrip }: { userId: stri
                 <Button size="sm" variant="ghost" disabled={busy} onClick={() => void mutate(() => answerRide(item.id, "declined"))}>Decline</Button>
                 <Button size="sm" disabled={busy || full} onClick={() => void mutate(() => answerRide(item.id, "accepted"))}>Approve & share</Button>
               </>}
-              {item.status === "accepted" && <Button size="sm" asChild><Link href={`/messages?chat=${item.id}`}>Message</Link></Button>}
+              {item.status === "accepted" && <Button size="sm" asChild><Link prefetch={false} href={`/messages?chat=${item.id}`}>Message</Link></Button>}
               {item.active && item.status === "accepted" && <Button size="sm" variant="outline" disabled={busy} onClick={() => void showContact(item)}>Contact</Button>}
             </RideRow>;
           })}
@@ -151,8 +143,11 @@ export function RideWorkspace({ userId, queryClient, onUseTrip }: { userId: stri
 export function SignOutButton({ onDone, onError }: { onDone: () => void; onError: () => void }) {
   const router = useRouter();
   return <Button variant="ghost" onClick={async () => {
-    const { error } = await authClient.signOut();
-    if (error) onError();
-    else { onDone(); router.refresh(); }
+    try {
+      const { authClient } = await import("@/lib/auth-client");
+      const { error } = await authClient.signOut();
+      if (error) onError();
+      else { onDone(); router.refresh(); }
+    } catch { onError(); }
   }}>Sign out</Button>;
 }

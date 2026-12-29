@@ -1,6 +1,9 @@
+import { lookupCache } from "@/lib/lookup-cache";
 import { scheduledTransit } from "@/lib/transit/schedules";
-import { draftSchema, endpoints } from "@/lib/trips";
+import { draftSchema } from "@/lib/trip-schemas";
+import { endpoints } from "@/lib/trips";
 
+const schedules = lookupCache<ReturnType<typeof scheduledTransit>>(128);
 const transitQuery = draftSchema.omit({ id: true });
 
 export async function POST(request: Request) {
@@ -9,7 +12,13 @@ export async function POST(request: Request) {
   const { point, direction, leavesAt } = parsed.data;
   const [from, to] = endpoints(direction, point);
   try {
-    return Response.json({ options: scheduledTransit(from, to, leavesAt) });
+    const key = JSON.stringify([direction, point.lat, point.lng, leavesAt]);
+    let options = schedules.get(key);
+    if (!options) {
+      options = scheduledTransit(from, to, leavesAt);
+      schedules.set(key, options);
+    }
+    return Response.json({ options });
   } catch {
     return Response.json({ error: "Transit schedules are unavailable" }, { status: 503 });
   }

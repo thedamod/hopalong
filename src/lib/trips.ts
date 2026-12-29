@@ -1,4 +1,5 @@
-import { z } from "zod";
+import type { z } from "zod";
+import type { draftSchema, pointSchema } from "./trip-schemas";
 
 export const CAMPUS = { label: "BITS Hyderabad", detail: "Campus main gate", lat: 17.54735, lng: 78.57228 };
 export const LANDMARKS = [
@@ -13,41 +14,53 @@ export const DAYS_AHEAD = 30;
 export const MAX_STOPS = 4;
 export const MAX_VACANCIES = 12;
 
-export const pointSchema = z.object({
-  label: z.string().trim().min(1).max(120),
-  lat: z.number().min(-90).max(90),
-  lng: z.number().min(-180).max(180),
-});
 export type Point = z.infer<typeof pointSchema>;
 export type Direction = "from-campus" | "to-campus";
 
-export const draftSchema = z.object({
-  id: z.uuid(),
-  point: pointSchema,
-  stops: z.array(pointSchema).max(MAX_STOPS).optional(),
-  direction: z.enum(["from-campus", "to-campus"]),
-  leavesAt: z.iso.datetime(),
-});
 export type Draft = z.infer<typeof draftSchema>;
 
 export type Trip = Draft & { stops: Point[]; cancelled: boolean; upcoming: boolean; availableSeats: number | null };
 export type NearbyStop = { index: number; point: Point; km: number };
 export type Match = Trip & { name: string; minutes: number; nearby: NearbyStop[] };
+type Label = Pick<Point, "label">;
+export type RideSummary = Pick<Trip, "direction" | "leavesAt" | "upcoming" | "availableSeats"> & {
+  point: Label;
+  stops: Label[];
+};
+export type MatchSummary = RideSummary & Pick<Match, "id" | "name" | "minutes"> & {
+  nearby: Pick<NearbyStop, "index" | "km">[];
+};
+
+// Other riders' coordinates stay on the server. Only the rider's own reusable
+// trips need full points for the map and follow-up searches.
+export function rideSummary(trip: Trip): RideSummary {
+  const { direction, leavesAt, upcoming, availableSeats } = trip;
+  return {
+    direction, leavesAt, upcoming, availableSeats,
+    point: { label: trip.point.label }, stops: trip.stops.map(({ label }) => ({ label })),
+  };
+}
+
+export function matchSummary(match: Match): MatchSummary {
+  const { id, name, minutes } = match;
+  return { ...rideSummary(match), id, name, minutes, nearby: match.nearby.map(({ index, km }) => ({ index, km })) };
+}
+
 export type Connection = {
   id: string;
   name: string;
   ownTripId: string;
-  trip: Trip;
+  trip: RideSummary;
   incoming: boolean;
   status: "pending" | "accepted" | "declined";
   active: boolean;
   rideLeavesAt: string;
   hostSeats: number | null;
-  meetingStop: Point | null;
+  meetingStop: Label | null;
 };
 export type Workspace = { trips: Trip[]; connections: Connection[] };
 
-export function endpoints(direction: Direction, point: Point) {
+export function endpoints<T extends Label>(direction: Direction, point: T) {
   return direction === "from-campus" ? [CAMPUS, point] : [point, CAMPUS];
 }
 
@@ -73,12 +86,17 @@ export function stopError(point: Point, endpoint: Point | null, otherStops: Poin
   return null;
 }
 
+let dateFormat: Intl.DateTimeFormat | undefined;
+let timeFormat: Intl.DateTimeFormat | undefined;
+
 export function tripDate(value: string) {
-  return new Intl.DateTimeFormat("en-IN", { timeZone: CAMPUS_TIME_ZONE, weekday: "short", day: "numeric", month: "short" }).format(new Date(value));
+  dateFormat ??= new Intl.DateTimeFormat("en-IN", { timeZone: CAMPUS_TIME_ZONE, weekday: "short", day: "numeric", month: "short" });
+  return dateFormat.format(new Date(value));
 }
 
 export function tripTime(value: string) {
-  return new Intl.DateTimeFormat("en-IN", { timeZone: CAMPUS_TIME_ZONE, hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(value));
+  timeFormat ??= new Intl.DateTimeFormat("en-IN", { timeZone: CAMPUS_TIME_ZONE, hour: "numeric", minute: "2-digit", hour12: true });
+  return timeFormat.format(new Date(value));
 }
 
 export function localTripTime(value: Date) {

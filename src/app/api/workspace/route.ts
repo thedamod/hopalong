@@ -1,9 +1,15 @@
 import { currentUser } from "@/lib/auth";
-import { listWorkspace, riderPhone } from "@/lib/db/rides";
+import { listWorkspace } from "@/lib/db/rides";
+import { privateHeaders, privateTag, unchanged } from "@/lib/private-response";
 
-export async function GET() {
+export async function GET(request: Request) {
   const user = await currentUser();
   if (!user) return new Response(null, { status: 401 });
-  if (!(await riderPhone(user.id))) return new Response(null, { status: 403 });
-  return Response.json(await listWorkspace(user.id), { headers: { "Cache-Control": "private, no-store" } });
+  const workspace = await listWorkspace(user.id);
+  if (!workspace) return new Response(null, { status: 403 });
+  const body = JSON.stringify(workspace);
+  const tag = privateTag(user.id, body);
+  return unchanged(request, tag) ?? new Response(body, {
+    headers: { ...privateHeaders, "Content-Type": "application/json", ETag: tag },
+  });
 }

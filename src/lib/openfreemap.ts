@@ -48,6 +48,11 @@ export function addLiveBasemap(map: LeafletMap, onStatus: (status: "live" | "loc
     onStatus("local");
   }
 
+  if (typeof WebGL2RenderingContext === "undefined") {
+    fallback();
+    return stop;
+  }
+
   void import("@maplibre/maplibre-gl-leaflet").then(({ maplibreGL }) => {
     if (finished) return;
     const options = {

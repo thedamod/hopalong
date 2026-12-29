@@ -1,9 +1,11 @@
 "use client";
 
 import { Fragment, useEffect, useState } from "react";
+import { lookupCache } from "@/lib/lookup-cache";
 import { tripTime, type Direction, type Point } from "@/lib/trips";
 import type { TransitLeg, TransitMode, TransitOption } from "@/lib/transit/types";
 
+const schedules = lookupCache<TransitOption[]>(32);
 type Track = TransitMode | "transfer";
 
 function TransitStop({ name, arrival, departure, incoming, outgoing }: {
@@ -64,12 +66,17 @@ function TransitRoute({ legs }: { legs: TransitLeg[] }) {
 
 export function TransitOptions({ point, direction, date, time }: { point: Point | null; direction: Direction; date: string; time: string }) {
   const timestamp = Date.parse(`${date}T${time}:00+05:30`);
-  const body = point && Number.isFinite(timestamp) ? JSON.stringify({ point, direction, leavesAt: new Date(timestamp).toISOString() }) : null;
+  const body = point && Number.isFinite(timestamp) ? JSON.stringify({ point: { lat: point.lat, lng: point.lng, label: "Pin" }, direction, leavesAt: new Date(timestamp).toISOString() }) : null;
   const [result, setResult] = useState<{ query: string; options: TransitOption[] | null }>();
   const current = result?.query === body ? result : undefined;
 
   useEffect(() => {
     if (!body) return;
+    const cached = schedules.get(body);
+    if (cached) {
+      const frame = requestAnimationFrame(() => setResult({ query: body, options: cached }));
+      return () => cancelAnimationFrame(frame);
+    }
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
@@ -78,7 +85,10 @@ export function TransitOptions({ point, direction, date, time }: { point: Point 
         });
         if (!response.ok) throw new Error("Transit lookup failed");
         const { options }: { options: TransitOption[] } = await response.json();
-        if (!controller.signal.aborted) setResult({ query: body, options });
+        if (!controller.signal.aborted) {
+          schedules.set(body, options);
+          setResult({ query: body, options });
+        }
       } catch {
         if (!controller.signal.aborted) setResult({ query: body, options: null });
       }

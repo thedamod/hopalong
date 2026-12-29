@@ -6,7 +6,7 @@ import { ChatIdentity } from "@/components/chat-identity";
 import { Button } from "@/components/ui/button";
 import { MessagesWorkspace } from "@/components/messages-workspace";
 import { currentUser } from "@/lib/auth";
-import { findChat, listChats, listMessages } from "@/lib/db/messages";
+import { listChats, listMessages } from "@/lib/db/messages";
 
 export const metadata = { title: "Messages | RYDE" };
 
@@ -15,10 +15,9 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
   if (!user) redirect("/");
   if (params.chat !== undefined && !z.uuid().safeParse(params.chat).success) notFound();
 
-  const [inbox, chat] = await Promise.all([
-    listChats(user.id),
-    params.chat ? findChat(user.id, params.chat) : null,
-  ]);
+  const openId = params.chat?.toLowerCase();
+  const { inbox, tag } = await listChats(user.id, openId);
+  const chat = inbox.find((item) => item.id === openId) ?? null;
   if (params.chat && !chat) notFound();
   const thread = chat ? await listMessages(chat.id) : null;
 
@@ -43,7 +42,7 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
     </header>
     <main className="shell chat-main">
       <h1 className="sr-only">Messages</h1>
-      <MessagesWorkspace key={chat?.id ?? "inbox"} userId={user.id} initialInbox={inbox} chat={chat} initialThread={thread} />
+      <MessagesWorkspace key={chat?.id ?? "inbox"} userId={user.id} initialTag={tag} initialInbox={inbox} chat={chat} initialThread={thread} />
     </main>
   </div>;
 }

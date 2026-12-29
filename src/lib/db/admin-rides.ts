@@ -43,11 +43,17 @@ export async function listAdminRides(page: number, filter: AdminRideFilter) {
     .where(and(inArray(host.id, rides.map((ride) => ride.id)), isNull(guest.cancelledAt),
       inArray(connection.status, ["pending", "accepted"])))
     .orderBy(asc(connection.createdAt), asc(connection.id));
+  const membersByRide = new Map<string, typeof members>();
+  for (const member of members) {
+    const group = membersByRide.get(member.rideId);
+    if (group) group.push(member);
+    else membersByRide.set(member.rideId, [member]);
+  }
   return {
     rides: rides.map((ride) => ({
       ...ride,
       active: !ride.cancelledAt && ride.leavesAt.getTime() > now.getTime(),
-      members: members.filter((member) => member.rideId === ride.id),
+      members: membersByRide.get(ride.id) ?? [],
     })),
     hasMore: rows.length > ADMIN_RIDE_PAGE_SIZE,
   };

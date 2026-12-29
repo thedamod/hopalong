@@ -1,5 +1,6 @@
 import { betterAuth } from "better-auth/minimal";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { getSessionCookie } from "better-auth/cookies";
 import { headers } from "next/headers";
 import { db } from "./db";
 import { account, session, user, verification } from "./db/auth-schema";
@@ -16,6 +17,7 @@ function createAuth() {
     appName: "RYDE",
     baseURL: process.env.BETTER_AUTH_URL,
     secret: process.env.BETTER_AUTH_SECRET,
+    advanced: { database: { joins: true } },
     database: drizzleAdapter(db, { provider: "pg", schema: { account, session, user, verification } }),
     socialProviders: {
       google: {
@@ -37,8 +39,10 @@ export function getAuth() {
 }
 
 export async function currentUser() {
-  const auth = getAuth();
-  if (!auth) return null;
-  const user = (await auth.api.getSession({ headers: await headers() }))?.user;
+  if (!authConfigured) return null;
+  const requestHeaders = await headers();
+  // Only skip anonymous requests. Better Auth still verifies every session against PostgreSQL.
+  if (!getSessionCookie(requestHeaders)) return null;
+  const user = (await getAuth()!.api.getSession({ headers: requestHeaders }))?.user;
   return user?.emailVerified && user.email.toLowerCase().endsWith(`@${CAMPUS_EMAIL_DOMAIN}`) ? user : null;
 }

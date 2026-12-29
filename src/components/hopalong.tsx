@@ -4,26 +4,31 @@ import {
   ArrowDownUp, BusFront, ChevronDown,
 } from "lucide-react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { QueryClient } from "@tanstack/react-query";
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { connectRide, findRides, postRide, updatePhone } from "@/app/ride-actions";
-import { authClient } from "@/lib/auth-client";
+import { pollVisible } from "@/lib/polling";
 import { departureMinutesApart, rideSuggestions } from "@/lib/ride-suggestions";
-import { CAMPUS, DAYS_AHEAD, MATCH_KM, MAX_STOPS, MAX_VACANCIES, distanceKm, findNearbyStops, localTripTime, stopError, tripDate, tripTime, type Direction, type Draft, type Match, type NearbyStop, type Point, type Trip } from "@/lib/trips";
-import { PlaceSearch } from "./place-search";
+import { CAMPUS, DAYS_AHEAD, MATCH_KM, MAX_STOPS, MAX_VACANCIES, distanceKm, findNearbyStops, localTripTime, stopError, tripDate, tripTime, type Direction, type Draft, type Match, type MatchSummary, type Point, type Trip } from "@/lib/trips";
 import { RideWorkspace, SignOutButton } from "./ride-workspace";
 import { MatchRide } from "./match-ride";
-import { TransitOptions } from "./transit-options";
 import { TripMap } from "./trip-map";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "./ui/dialog";
 import { Input } from "./ui/input";
 
+const PlaceSearch = dynamic(() => import("./place-search").then((mod) => mod.PlaceSearch), {
+  loading: () => <p role="status">Loading search…</p>,
+});
+const TransitOptions = dynamic(() => import("./transit-options").then((mod) => mod.TransitOptions), {
+  loading: () => <p role="status">Loading schedules…</p>,
+});
+
 type Modal = "account" | "request" | "publish" | null;
 type Endpoint = "pickup" | "drop-off";
 type Props = {
-  user: { id: string; name: string; email: string; phone: string | null } | null;
+  user: { id: string; email: string; phone: string | null } | null;
   configured: boolean;
   admin: boolean;
   examples: Match[];
@@ -34,7 +39,6 @@ type Props = {
 };
 
 export function HopAlong({ user, configured, admin, examples, suggestedDate, today, dateLimit, failedSignIn }: Props) {
-  const router = useRouter();
   const [workspaceClient] = useState(() => new QueryClient());
   const [direction, setDirection] = useState<Direction>("from-campus");
   const [point, setPoint] = useState<Point | null>(null);
@@ -51,9 +55,9 @@ export function HopAlong({ user, configured, admin, examples, suggestedDate, tod
   const [error, setError] = useState("");
   const [dialogError, setDialogError] = useState(failedSignIn ? "Google sign-in didn’t finish. Try signing in again." : "");
   const [notice, setNotice] = useState("");
-  const [result, setResult] = useState<{ draft: Draft; rides: Match[]; posted: boolean } | null>(null);
+  const [result, setResult] = useState<{ draft: Draft; rides: MatchSummary[]; posted: boolean; tag?: string } | null>(null);
   const [seatCount, setSeatCount] = useState("1");
-  const [pendingMatch, setPendingMatch] = useState<{ match: Match; stop: NearbyStop } | null>(null);
+  const [pendingMatch, setPendingMatch] = useState<{ match: MatchSummary; stop: { index: number; label: string } } | null>(null);
   const pickupTrigger = useRef<HTMLButtonElement>(null);
   const dropOffTrigger = useRef<HTMLButtonElement>(null);
   const stopTrigger = useRef<HTMLButtonElement>(null);
@@ -91,26 +95,23 @@ export function HopAlong({ user, configured, admin, examples, suggestedDate, tod
   }, [editing]);
 
   const searchedDraft = result?.draft;
+  const searchTag = result?.tag;
   useEffect(() => {
     if (!configured || !searchedDraft || busy || modal) return;
-    let current = true;
-    let refreshing = false;
-    const timer = window.setInterval(async () => {
-      if (document.hidden || refreshing) return;
-      refreshing = true;
+    return pollVisible(async (signal) => {
+      if (Date.parse(searchedDraft.leavesAt) <= Date.now()) return;
       try {
-        const response = await findRides(searchedDraft);
-        if (current && response.ok) {
-          setResult((previous) => previous?.draft === searchedDraft ? { ...previous, rides: response.value } : previous);
+        const { id, point, direction, leavesAt } = searchedDraft;
+        const response = await findRides({ id, point, direction, leavesAt }, searchTag);
+        if (!signal.aborted && response.ok && response.value) {
+          const update = response.value;
+          setResult((previous) => previous?.draft === searchedDraft ? { ...previous, ...update } : previous);
         }
       } catch {
         // Keep the last results while a background refresh is unavailable.
-      } finally {
-        refreshing = false;
       }
-    }, 15000);
-    return () => { current = false; window.clearInterval(timer); };
-  }, [searchedDraft, configured, busy, modal]);
+    }, 15_000, 60_000, results.current);
+  }, [searchedDraft, searchTag, configured, busy, modal]);
 
   function open(next: Modal) {
     setDialogError("");
@@ -185,7 +186,7 @@ export function HopAlong({ user, configured, admin, examples, suggestedDate, tod
       if (configured) {
         const response = await findRides(draft);
         if (!response.ok) { setError(response.error); return; }
-        setResult({ draft, rides: response.value, posted });
+        if (response.value) setResult({ draft, ...response.value, posted });
       } else {
         const now = Date.now();
         const rides = examples.flatMap((example) => {
@@ -248,7 +249,7 @@ export function HopAlong({ user, configured, admin, examples, suggestedDate, tod
       const { match, stop } = pendingMatch;
       const response = await connectRide(result.draft, match.id, stop.index);
       if (!response.ok) { setDialogError(response.error); return; }
-      setResult({ ...result, rides: result.rides.filter((trip) => trip.id !== match.id) });
+      setResult({ ...result, tag: undefined, rides: result.rides.filter((trip) => trip.id !== match.id) });
       open(null);
       setNotice(`Request sent to ${match.name}.`);
       void workspaceClient.invalidateQueries();
@@ -260,6 +261,7 @@ export function HopAlong({ user, configured, admin, examples, suggestedDate, tod
     setDialogError("");
     try {
       sessionStorage.setItem("hopalong:trip-draft", JSON.stringify({ direction, point, stops, date, time }));
+      const { authClient } = await import("@/lib/auth-client");
       const response = await authClient.signIn.social({ provider: "google", callbackURL: "/", errorCallbackURL: "/?signin=failed" });
       if (response.error) setDialogError(response.error.message ?? "Could not start Google sign-in.");
     } catch { setDialogError("Could not start Google sign-in. Try again."); } finally { setBusy(false); }
@@ -275,11 +277,10 @@ export function HopAlong({ user, configured, admin, examples, suggestedDate, tod
       setPhone(response.value);
       setOnboarded(true);
       open(null);
-      router.refresh();
     } catch { setDialogError("Could not save your number. Try again."); } finally { setBusy(false); }
   }
 
-  function renderMatches(draft: Draft, rides: Match[]) {
+  function renderMatches(draft: Draft, rides: MatchSummary[]) {
     return <div className="ride-list">
       {rides.map((ride) => <MatchRide
         key={`${draft.id}:${ride.id}`}
@@ -336,9 +337,9 @@ export function HopAlong({ user, configured, admin, examples, suggestedDate, tod
         <strong className="brand">RYDE</strong>
         <nav className="nav-actions" aria-label="Main navigation">
           <Link href="/about">About</Link>
-          {admin && <Link href="/admin" className="nav-admin">Admin</Link>}
+          {admin && <Link prefetch={false} href="/admin" className="nav-admin">Admin</Link>}
           {user && onboarded && <a href="#my-trips">My rides</a>}
-          {user && onboarded && <Link href="/messages" className="nav-messages">Messages</Link>}
+          {user && onboarded && <Link prefetch={false} href="/messages" className="nav-messages">Messages</Link>}
           <Button variant="outline" className="nav-account" onClick={() => open("account")}>{user ? "Account" : "Sign in"}</Button>
         </nav>
       </div>
@@ -473,7 +474,7 @@ export function HopAlong({ user, configured, admin, examples, suggestedDate, tod
           <DialogHeader><DialogTitle>Join {pendingMatch?.match.name}’s ride</DialogTitle>
             <DialogDescription>Request one seat for {pendingMatch && `${tripDate(pendingMatch.match.leavesAt)} at ${tripTime(pendingMatch.match.leavesAt)}`}. Your numbers are shared when the organizer approves.</DialogDescription></DialogHeader>
           {dialogError && <p className="inline-error" role="alert">{dialogError}</p>}
-          {pendingMatch && <p className="request-stop">{result?.draft.direction === "to-campus" ? "Pickup" : "Drop-off"} · {pendingMatch.stop.point.label}</p>}
+          {pendingMatch && <p className="request-stop">{result?.draft.direction === "to-campus" ? "Pickup" : "Drop-off"} · {pendingMatch.stop.label}</p>}
           <DialogFooter><Button variant="outline" disabled={busy} onClick={() => open(null)}>Go back</Button>
             <Button disabled={busy} onClick={() => void confirmRequest()}>{busy ? "Sending…" : "Send request"}</Button></DialogFooter>
         </>}

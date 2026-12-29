@@ -1,14 +1,14 @@
 import { z } from "zod";
 import { currentUser } from "@/lib/auth";
 import { createMessage, findChat, listChats, listMessages } from "@/lib/db/messages";
-import { MESSAGE_LIMIT } from "@/lib/messages";
+import { privateHeaders, unchanged } from "@/lib/private-response";
+import { MESSAGE_LIMIT, missingMessages } from "@/lib/messages";
 
 const input = z.object({
   chat: z.uuid(),
   id: z.uuid(),
   body: z.string().trim().min(1).max(MESSAGE_LIMIT),
 });
-const privateHeaders = { "Cache-Control": "private, no-store" };
 
 export async function GET(request: Request) {
   const user = await currentUser();
@@ -22,14 +22,22 @@ export async function GET(request: Request) {
     return new Response(null, { status: 400 });
   }
 
-  const chat = id ? await findChat(user.id, id) : null;
-  if (id && !chat) return new Response(null, { status: 404 });
-  if (chat && before !== undefined) {
+  if (id && before !== undefined) {
+    const chat = await findChat(user.id, id);
+    if (!chat) return new Response(null, { status: 404 });
     return Response.json(await listMessages(chat.id, before), { headers: privateHeaders });
   }
 
-  const [inbox, thread] = await Promise.all([listChats(user.id), chat ? listMessages(chat.id) : null]);
-  return Response.json({ inbox, thread, active: chat?.active }, { headers: privateHeaders });
+  const openId = id?.toLowerCase();
+  const { inbox, sequences, tag } = await listChats(user.id, openId);
+  const chat = inbox.find((item) => item.id === openId);
+  if (id && !chat) return new Response(null, { status: 404 });
+
+  const hit = unchanged(request, tag);
+  if (hit) return hit;
+  const missing = missingMessages(sequences, request.headers.get("X-Message-Window"));
+  const thread = chat && missing?.length !== 0 ? await listMessages(chat.id, undefined, missing) : null;
+  return Response.json({ inbox, thread, active: chat?.active }, { headers: { ...privateHeaders, ETag: tag } });
 }
 
 export async function POST(request: Request) {

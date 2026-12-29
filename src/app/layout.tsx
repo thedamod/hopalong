@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
-import "leaflet/dist/leaflet.css";
-import "maplibre-gl/dist/maplibre-gl.css";
 import "./globals.css";
 import { SiteAnalytics } from "@/components/site-analytics";
 

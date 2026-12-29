@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { cancelManagedRide, removeManagedRider } from "@/app/admin/actions";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "./ui/dialog";
@@ -11,7 +10,6 @@ type Props = { rideId: string; label: string } & (
 );
 
 export function AdminRideAction(props: Props) {
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -27,7 +25,6 @@ export function AdminRideAction(props: Props) {
         : await removeManagedRider(props.rideId, props.connectionId);
       if (!result.ok) { setError(result.error); return; }
       setOpen(false);
-      router.refresh();
     } catch {
       setError("Could not update this ride. Try again.");
     } finally {

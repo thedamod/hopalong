@@ -1,5 +1,6 @@
 import { and, eq, lte, sql } from "drizzle-orm";
 import { z } from "zod";
+import { decodePolyline6 } from "@/lib/polyline";
 import { db } from "@/lib/db";
 import { routingRateLimit } from "@/lib/db/schema";
 import { CAMPUS, type Direction, type Point } from "@/lib/trips";
@@ -17,10 +18,10 @@ const line = z.object({
   routes: z.array(z.object({
     duration: z.number().nonnegative(),
     distance: z.number().nonnegative(),
-    geometry: z.object({
+    geometry: z.union([z.string().min(4), z.object({
       type: z.literal("LineString"),
       coordinates: z.array(z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)])).min(2),
-    }),
+    })]),
   })).min(1),
 });
 export type DrivingRoute = z.infer<typeof line>["routes"][number];
@@ -115,8 +116,11 @@ function routeTable(points: Point[]) {
 
 export function drivingRoute(points: Point[]) {
   return cachedRoadData(routes, points, async (endpoint, coords) => {
-    const data = await loadRoadData(endpoint, `route/v1/driving/${coords}?overview=full&geometries=geojson&generate_hints=false`);
-    return line.parse(data).routes[0];
+    const data = await loadRoadData(endpoint, `route/v1/driving/${coords}?overview=full&geometries=polyline6&generate_hints=false`);
+    const route = line.parse(data).routes[0];
+    // Reject invalid geometry before the successful lookup enters the cache.
+    if (typeof route.geometry === "string") decodePolyline6(route.geometry);
+    return route;
   });
 }
 

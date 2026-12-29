@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { CAMPUS, pointSchema, type Point } from "@/lib/trips";
+import { pointSchema } from "@/lib/trip-schemas";
+import { CAMPUS, type Point } from "@/lib/trips";
 
 const localDemo = !process.env.PHOTON_URL && process.env.NODE_ENV === "development";
 const photonUrl = process.env.PHOTON_URL || (localDemo ? "https://photon.komoot.io/" : undefined);
