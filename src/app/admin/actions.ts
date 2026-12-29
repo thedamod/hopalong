@@ -30,3 +30,14 @@ export async function cancelManagedRide(rideId: string) {
 export async function removeManagedRider(rideId: string, connectionId: string) {
   return moderate(() => adminRemoveRider(z.uuid().parse(rideId), z.uuid().parse(connectionId)));
 }
+
+// A one-time backfill uses the same persistent claim as new-request emails.
+export async function emailPendingRideOwners() {
+  if (!(await currentAdmin())) return { ok: false as const, error: "Admin access required." };
+  try {
+    const { sendPendingRideNotifications } = await import("@/lib/ride-mailer");
+    return await sendPendingRideNotifications();
+  } catch {
+    return { ok: false as const, error: "Could not process pending notifications. Check delivery state before retrying." };
+  }
+}

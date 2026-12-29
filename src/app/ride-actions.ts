@@ -74,7 +74,7 @@ export async function connectRide(draft: Draft, targetId: string, stopIndex = 0)
     // Only a newly committed connection sends mail. Never roll back a request on SMTP failure.
     if (notification) {
       const { notifyRideOwner } = await import("@/lib/ride-mailer");
-      await notifyRideOwner(notification);
+      await notifyRideOwner(notification.id);
     }
   });
 }

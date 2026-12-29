@@ -9,7 +9,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { connectRide, findRides, postRide, updatePhone } from "@/app/ride-actions";
 import { pollVisible } from "@/lib/polling";
-import { departureMinutesApart, rideSuggestions } from "@/lib/ride-suggestions";
+import { departureMinutesApart, rideSuggestions, shouldPromptToPost } from "@/lib/ride-suggestions";
 import { CAMPUS, DAYS_AHEAD, MATCH_KM, MAX_STOPS, MAX_VACANCIES, distanceKm, findNearbyStops, localTripTime, stopError, tripDate, tripTime, type Direction, type Draft, type Match, type MatchSummary, type Point, type Trip } from "@/lib/trips";
 import { RideWorkspace, SignOutButton } from "./ride-workspace";
 import { MatchRide } from "./match-ride";
@@ -25,7 +25,7 @@ const TransitOptions = dynamic(() => import("./transit-options").then((mod) => m
   loading: () => <p role="status">Loading schedules…</p>,
 });
 
-type Modal = "account" | "request" | "publish" | null;
+type Modal = "account" | "request" | "publish" | "no-match" | null;
 type Endpoint = "pickup" | "drop-off";
 type Props = {
   user: { id: string; email: string; phone: string | null } | null;
@@ -186,7 +186,12 @@ export function HopAlong({ user, configured, admin, examples, suggestedDate, tod
       if (configured) {
         const response = await findRides(draft);
         if (!response.ok) { setError(response.error); return; }
-        if (response.value) setResult({ draft, ...response.value, posted });
+        if (!response.value) return;
+        setResult({ draft, ...response.value, posted });
+        if (shouldPromptToPost(response.value.rides, configured, posted)) {
+          setSeatCount("1");
+          open("no-match");
+        }
       } else {
         const now = Date.now();
         const rides = examples.flatMap((example) => {
@@ -430,7 +435,7 @@ export function HopAlong({ user, configured, admin, examples, suggestedDate, tod
           ? renderMatches(result.draft, suggested)
           : <p className="empty-message" role="status">No rides found within 2 hours of {tripTime(result.draft.leavesAt)} on {tripDate(result.draft.leavesAt)}.
             {alternatives.length === 0 && " There are no other upcoming rides near your chosen location."}</p>}
-        {alternatives.length > 0 && <section className="results-section" aria-labelledby="other-departures">
+        {alternatives.length > 0 && modal !== "no-match" && <section className="results-section" aria-labelledby="other-departures">
           <div className="section-heading"><div>
             <h2 id="other-departures">Other upcoming departures</h2>
             <p>Nearby rides at different times</p>
@@ -461,14 +466,21 @@ export function HopAlong({ user, configured, admin, examples, suggestedDate, tod
           </form> : configured ? <Button type="button" disabled={busy} aria-describedby="signup-disclaimer" onClick={() => void signIn()}>Continue with Google</Button>
             : <p className="dialog-note">Google sign-in is unavailable in this demo.</p>}
         </>}
-        {modal === "publish" && <form className="account-form" onSubmit={publish}>
-          <DialogHeader><DialogTitle>Post a ride</DialogTitle>
-            <DialogDescription>Choose how many riders can join. You’ll review each request in My rides.</DialogDescription></DialogHeader>
+        {(modal === "publish" || modal === "no-match") && <form className="account-form" onSubmit={publish}>
+          <DialogHeader>
+            <DialogTitle>{modal === "no-match" ? "No rides near your time" : "Post a ride"}</DialogTitle>
+            <DialogDescription>{modal === "no-match" && result
+              ? `Post your ride for ${tripDate(result.draft.leavesAt)} at ${tripTime(result.draft.leavesAt)} (IST) so others can join you.`
+              : "Choose how many riders can join. You’ll review each request in My rides."}</DialogDescription>
+          </DialogHeader>
           {dialogError && <p className="inline-error" role="alert">{dialogError}</p>}
           <label htmlFor="ride-vacancies" className="field-label">Open seats</label>
           <Input id="ride-vacancies" type="number" min={1} max={MAX_VACANCIES} step={1} required
             value={seatCount} onChange={(event) => setSeatCount(event.target.value)} />
-          <DialogFooter><Button type="submit" disabled={busy}>{busy ? "Posting…" : "Post ride"}</Button></DialogFooter>
+          <DialogFooter>
+            {modal === "no-match" && <Button type="button" variant="ghost" className="bg-transparent text-[var(--muted-foreground)] hover:bg-muted hover:text-foreground" disabled={busy} onClick={() => open(null)}>{alternatives.length ? "See other times" : "Not now"}</Button>}
+            <Button type="submit" disabled={busy}>{busy ? "Posting…" : "Post ride"}</Button>
+          </DialogFooter>
         </form>}
         {modal === "request" && <>
           <DialogHeader><DialogTitle>Join {pendingMatch?.match.name}’s ride</DialogTitle>

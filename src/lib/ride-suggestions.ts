@@ -10,3 +10,8 @@ export function rideSuggestions<T extends { minutes: number }>(rides: T[]) {
   const suggested = rides.filter((ride) => ride.minutes <= MATCH_WINDOW_MINUTES);
   return { suggested, alternatives: suggested.length ? [] : rides };
 }
+
+// Prompt only after a successful explicit search for an unpublished ride.
+export function shouldPromptToPost(rides: { minutes: number }[], configured: boolean, posted: boolean) {
+  return configured && !posted && rideSuggestions(rides).suggested.length === 0;
+}

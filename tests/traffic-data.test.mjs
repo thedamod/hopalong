@@ -25,7 +25,7 @@ test("requests only the configured project and production scope, preserves uniqu
   for (const {url, options} of requests) {
     assert.equal(url.origin, "https://api.vercel.com");
     assert.equal(url.searchParams.get("projectId"), "prj_fixture");
-    assert.equal(url.searchParams.get("filter"), "environment eq 'production'");
+    assert.equal(url.searchParams.has("filter"), false); // documented production-only defaults
     assert.equal(options.headers.Authorization, "Bearer fixture-only");
     assert.equal(options.redirect, "error");
     assert.equal(options.cache, "no-store");
@@ -47,4 +47,37 @@ test("redacts queries and private admin visits", () => {
   assert.deepEqual(sanitizeAnalyticsEvent({type: "pageview", url: "https://ryde.example/messages?chat=private#fragment"}), {type:"pageview", url:"https://ryde.example/messages"});
   assert.equal(sanitizeAnalyticsEvent({type:"pageview",url:"https://ryde.example/admin/analytics?range=7"}), null);
   assert.equal(sanitizeAnalyticsEvent({type:"pageview",url:"bogus"}), null);
+});
+
+test("recovers inconsistent provider totals and chart from documented groupings", async () => {
+  const queried = [];
+  const report = await readTrafficReport(config, 7, now, async (url) => {
+    if (url.pathname.endsWith("/count")) return Response.json({data:{pageviews:0,visitors:0}});
+    const by = url.searchParams.get("by");
+    queried.push(by);
+    if (by === "requestPath") return Response.json({data:[
+      {requestPath:"/", pageviews:109,visitors:75}, {requestPath:"/about",pageviews:5,visitors:5}
+    ]});
+    if (by === "day") return Response.json({data:[]});
+    if (by === "environment") return Response.json({data:[{environment:"production",pageviews:114,visitors:77}]});
+    return Response.json({data:[
+      {timestamp:"2026-12-29T00:00:00Z",requestPath:"/",pageviews:109,visitors:75},
+      {timestamp:"2026-12-29T00:00:00Z",requestPath:"/about",pageviews:5,visitors:5}
+    ]});
+  });
+  assert.deepEqual(report.totals,{pageviews:114,visitors:77});
+  assert.equal(report.days.at(-1).pageviews,114);
+  assert.ok(queried.includes("environment") && queried.includes("day,requestPath"));
+});
+
+test("shows valid page views without inventing deduplicated visitors or daily data", async () => {
+  const report = await readTrafficReport(config,7,now,async url=>{
+    if (url.pathname.endsWith("/count")) return Response.json({data:{pageviews:0,visitors:0}});
+    if (url.searchParams.get("by")==="requestPath") return Response.json({data:[
+      {requestPath:"/",pageviews:10,visitors:7},{requestPath:"Others",pageviews:4,visitors:3}
+    ]});
+    return Response.json({data:[]});
+  });
+  assert.deepEqual(report.totals,{pageviews:14,visitors:null});
+  assert.deepEqual(report.days,[]);
 });

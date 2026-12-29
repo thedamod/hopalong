@@ -69,11 +69,18 @@ The email contains no phone number and links to an authenticated confirmation
 screen. Merely opening an email link, including link scanners, never approves
 or declines a request. The existing server-side owner and seat checks apply
 when confirming. If SMTP is missing or delivery fails, the request remains
-available in My rides; no automatic retry is attempted.
+available in My rides; no automatic retry is attempted. An additive delivery
+table claims each notification before invoking SMTP (and records acceptance).
+The admin button **Email pending ride owners** verifies SMTP, then sends up to
+ten still-active pending requests that have not been attempted; repeat only
+while more pending notifications are reported. Uncertain or failed deliveries
+are kept for review rather than automatically resent. Apply migrations normally;
+the notifications service also ensures this additive table exists under a
+transaction lock for older deployments.
 
 ## Matching and contact sharing
 
-The BITS Hyderabad main gate is the campus endpoint. Riders choose a direction, an off-campus point, and a departure time in India Standard Time. Searches suggest rides with open seats departing up to **2 hours before or after** the selected time (inclusive), ordered by how close they are to the selected date and time. If no rides fall within that window, the search explains this and shows other upcoming departures along the same route, ordered by time proximity. All results travel in the same direction and have a stop within **3 km** of the off-campus point. The radius is measured straight-line. The map’s dashed line identifies the two endpoints.
+The BITS Hyderabad main gate is the campus endpoint. Riders choose a direction, an off-campus point, and a departure time in India Standard Time. Searches suggest rides with open seats departing up to **2 hours before or after** the selected time (inclusive), ordered by how close they are to the selected date and time. If no rides fall within that window, an unpublished search prompts the rider to post their own ride at the selected time. They can publish immediately or dismiss the prompt to see other upcoming departures along the same route, ordered by time proximity. All results travel in the same direction and have a stop within **3 km** of the off-campus point. The radius is measured straight-line. The map’s dashed line identifies the two endpoints.
 
 After Google sign-in, the rider adds their phone number. Riders can post a ride from their search results and choose how many open seats to offer. Requesting to join sends the organizer a request for one seat. The organizer can approve or decline in **My rides**. An approval reserves a seat, and a declined request leaves availability as it was. Both riders can retrieve each other’s number after approval, until the hosted ride departs or either rider cancels. Phone numbers are never included in search results or the workspace feed.
 
