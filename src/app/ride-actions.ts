@@ -66,7 +66,7 @@ export async function connectRide(draft: Draft, targetId: string, stopIndex = 0)
   return run(async (userId) => {
     const notification = await requestRide(userId, draftSchema.parse(draft), z.uuid().parse(targetId), z.int().min(0).max(MAX_STOPS).parse(stopIndex));
     // Only a newly committed connection sends mail. Never roll back a request on SMTP failure.
-    if (notification) await notifyRideOwner(notification);
+    if (notification) await notifyRideOwner(notification.id);
   });
 }
 

@@ -36,6 +36,13 @@
       "when": 1798442486509,
       "tag": "0004_previous_puma",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798570231048,
+      "tag": "0005_ride_notification_delivery",
+      "breakpoints": true
     }
   ]
 }
