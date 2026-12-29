@@ -1,6 +1,6 @@
 # RYDE
 
-RYDE helps people sharing a cab to or from BITS Hyderabad find each other. Campus rides, together. It’s a single Next.js app with shadcn/ui, Better Auth and Google OAuth, a TanStack Query workspace, and Drizzle on PostgreSQL.
+RYDE helps people sharing a cab to or from BITS Hyderabad find each other. Campus rides, together. It’s a single Next.js app with shadcn/ui, Better Auth and Google OAuth, and Drizzle on PostgreSQL.
 
 ## Run locally
 
@@ -63,8 +63,9 @@ https://myaccount.google.com/apppasswords. Store the password as a sensitive
 production environment variable in Vercel, not in Git. The application uses
 smtp.gmail.com on port 465 with implicit TLS. No separate SMTP server is required.
 
-A newly committed join request sends one email to the verified campus account
-of the ride owner. Duplicate request submissions do not send another email.
+After a join request commits, the server returns the result to the rider and
+uses Next.js `after` to email the ride owner’s verified campus account.
+Duplicate submissions do not send another email.
 The email contains no phone number and links to an authenticated confirmation
 screen. Merely opening an email link, including link scanners, never approves
 or declines a request. The existing server-side owner and seat checks apply
@@ -72,11 +73,11 @@ when confirming. If SMTP is missing or delivery fails, the request remains
 available in My rides; no automatic retry is attempted. An additive delivery
 table claims each notification before invoking SMTP (and records acceptance).
 The admin button **Email pending ride owners** verifies SMTP, then sends up to
-ten still-active pending requests that have not been attempted; repeat only
+ten previously unattempted requests that are still active. It reuses SMTP
+connections and claims at most two deliveries at a time per batch. Repeat only
 while more pending notifications are reported. Uncertain or failed deliveries
-are kept for review rather than automatically resent. Apply migrations normally;
-the notifications service also ensures this additive table exists under a
-transaction lock for older deployments.
+are kept for review. Apply migrations normally. On older deployments the
+notification service also creates the table under a transaction lock.
 
 ## Matching and contact sharing
 
@@ -110,9 +111,19 @@ respectively. Hidden tabs, offline browsers and offscreen ride lists pause polli
 Posting, requesting and responding to rides still refresh My rides immediately.
 
 The server authenticates each feed request and returns an empty 304 response
-when its contents match the client’s version. Conversations start with the latest
-20 messages. Load earlier retrieves up to 50 more at a time. Message updates send
-only missing entries when the current and previous message windows overlap.
+when its contents match the client’s version. Conversations open with up to
+20 recent messages and a 4 KiB budget for their UTF-8 text. Load earlier reads
+up to 50 messages and 12 KiB of text per page. A single larger message always
+comes through intact. Budgets exclude the inbox and JSON metadata.
+
+Chat refreshes request missing sequences, including late commits. If only the
+open conversation changes, the response updates that inbox row. A gap larger
+than the window starts a fresh page with a cursor into the earlier history.
+Sending returns a timestamp and sequence, so the client can display the text
+it just submitted without downloading it again.
+
+The home page loads dialogs and match details on demand. My rides uses a
+per-rider feed that keeps the last successful result during a failed refresh.
 
 Successful map, place and timetable lookups can be reused in memory for ten
 minutes. Map routes use full-resolution polyline6, and the fallback image loads

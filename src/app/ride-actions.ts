@@ -1,22 +1,23 @@
 "use server";
 
+import { after } from "next/server";
 import { z } from "zod";
 import { privateTag } from "@/lib/private-response";
 import { currentUser } from "@/lib/auth";
-import { cancelRide, decideRide, publishRide, readContact, requestRide, RideError, riderPhone, savePhone, searchRides } from "@/lib/db/rides";
+import { cancelRide, decideRide, publishRide, readContact, requestRide, RideError, missingRiderProfile, savePhone, searchRides } from "@/lib/db/rides";
 import { itineraryEstimates, roadEstimates } from "@/lib/road-estimates";
 import { draftSchema } from "@/lib/trip-schemas";
 import { CAMPUS, matchSummary, MAX_STOPS, MAX_VACANCIES, type Draft } from "@/lib/trips";
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 
-async function run<T>(operation: (userId: string) => Promise<T>, needsPhone = true): Promise<Result<T>> {
+async function run<T>(operation: (userId: string) => Promise<T>): Promise<Result<T>> {
   try {
     const user = await currentUser();
     if (!user) throw new RideError("Sign in with Google to continue.");
-    if (needsPhone && !(await riderPhone(user.id))) throw new RideError("Add your phone number to continue.");
     return { ok: true, value: await operation(user.id) };
   } catch (error) {
+    if (missingRiderProfile(error)) return { ok: false, error: "Add your phone number to continue." };
     if (error instanceof RideError) return { ok: false, error: error.message };
     if (error instanceof z.ZodError) return { ok: false, error: "Check your trip details and try again." };
     console.error("Ride action failed", error instanceof Error ? error.name : "Unknown error");
@@ -32,7 +33,7 @@ export async function updatePhone(value: string) {
     if (!phone?.isValid() || phone.ext) throw new RideError("Enter a valid phone number, including the country code for numbers outside India.");
     await savePhone(userId, phone.number);
     return phone.number;
-  }, false);
+  });
 }
 
 export async function findRides(draft: Draft, previousTag?: string) {
@@ -72,10 +73,10 @@ export async function connectRide(draft: Draft, targetId: string, stopIndex = 0)
   return run(async (userId) => {
     const notification = await requestRide(userId, draftSchema.parse(draft), z.uuid().parse(targetId), z.int().min(0).max(MAX_STOPS).parse(stopIndex));
     // Only a newly committed connection sends mail. Never roll back a request on SMTP failure.
-    if (notification) {
+    if (notification) after(async () => {
       const { notifyRideOwner } = await import("@/lib/ride-mailer");
       await notifyRideOwner(notification.id);
-    }
+    });
   });
 }
 

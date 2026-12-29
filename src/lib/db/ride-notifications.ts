@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, gt, isNotNull, isNull, notExists, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNotNull, isNull, notExists, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "./index";
 import { connection, rideNotificationDelivery, trip, user } from "./schema";
@@ -35,7 +35,7 @@ const guest = alias(trip, "notification_guest");
 const organizer = alias(user, "notification_organizer");
 const requester = alias(user, "notification_requester");
 
-function pendingRows(id?: string) {
+function pendingRows(ids?: string[]) {
   return db.select({
     id: connection.id, hostEmail: organizer.email, hostName: organizer.name,
     requesterName: requester.name, direction: host.direction, label: host.label,
@@ -48,7 +48,7 @@ function pendingRows(id?: string) {
     .innerJoin(requester, eq(requester.id, guest.userId))
     .where(and(eq(connection.status, "pending"), isNotNull(host.seatCapacity),
       isNull(host.cancelledAt), isNull(guest.cancelledAt), gt(host.leavesAt, new Date()),
-      eq(organizer.emailVerified, true), sql`${organizer.email} ~* ${"^[a-z0-9._%+-]+@hyderabad[.]bits-pilani[.]ac[.]in$"}`, id ? eq(connection.id, id) : undefined,
+      eq(organizer.emailVerified, true), sql`${organizer.email} ~* ${"^[a-z0-9._%+-]+@hyderabad[.]bits-pilani[.]ac[.]in$"}`, ids ? inArray(connection.id, ids) : undefined,
       notExists(db.select({ id: rideNotificationDelivery.connectionId }).from(rideNotificationDelivery)
         .where(eq(rideNotificationDelivery.connectionId, connection.id)))))
     .orderBy(asc(connection.createdAt), asc(connection.id));
@@ -56,22 +56,32 @@ function pendingRows(id?: string) {
 
 export async function pendingNotificationIds(limit = 10) {
   await ensureRideNotificationTable();
-  return (await pendingRows().limit(limit)).map(row => row.id);
+  const pending = pendingRows().limit(limit).as("pending");
+  const rows = await db.select({ id: pending.id }).from(pending);
+  return rows.map((row) => row.id);
 }
 
-export async function claimRideNotification(id: string): Promise<RideNotification | null> {
+export async function claimRideNotifications(ids: string[]): Promise<RideNotification[]> {
   await ensureRideNotificationTable();
-  const [row] = await pendingRows(id).limit(1);
-  if (!row || !verifiedCampusAddress(row.hostEmail)) return null;
-  const [claim] = await db.insert(rideNotificationDelivery).values({ connectionId: id }).onConflictDoNothing()
-    .returning({ id: rideNotificationDelivery.connectionId });
-  if (!claim) return null;
-  const [from, to] = row.direction === "from-campus" ? [CAMPUS.label, row.label] : [row.label, CAMPUS.label];
-  return { id, hostEmail: row.hostEmail, hostName: row.hostName, requesterName: row.requesterName,
-    from, to, leavesAt: row.leavesAt.toISOString() };
+  const pending = (await pendingRows(ids)).filter((row) => verifiedCampusAddress(row.hostEmail));
+  if (!pending.length) return [];
+  // A simultaneous admin batch and post-response send may select the same
+  // request. Only the worker that actually inserted its claim may send mail.
+  const claims = await db.insert(rideNotificationDelivery)
+    .values(pending.map(({ id }) => ({ connectionId: id })))
+    .onConflictDoNothing().returning({ id: rideNotificationDelivery.connectionId });
+  const claimed = new Set(claims.map(({ id }) => id));
+  return pending.filter(({ id }) => claimed.has(id)).map(({ id, hostEmail, hostName, requesterName, direction, label, leavesAt }) => {
+    const [from, to] = direction === "from-campus" ? [CAMPUS.label, label] : [label, CAMPUS.label];
+    return { id, hostEmail, hostName, requesterName, from, to, leavesAt: leavesAt.toISOString() };
+  });
 }
 
-export async function recordRideNotification(id: string, status: "sent" | "failed") {
-  await db.update(rideNotificationDelivery).set({ status, sentAt: status === "sent" ? new Date() : null })
-    .where(eq(rideNotificationDelivery.connectionId, id));
+export async function recordRideNotifications(results: { id: string; sent: boolean }[]) {
+  if (!results.length) return;
+  const sent = inArray(rideNotificationDelivery.connectionId, results.filter((row) => row.sent).map((row) => row.id));
+  await db.update(rideNotificationDelivery).set({
+    status: sql`case when ${sent} then 'sent' else 'failed' end`,
+    sentAt: sql`case when ${sent} then now() end`,
+  }).where(inArray(rideNotificationDelivery.connectionId, results.map(({ id }) => id)));
 }

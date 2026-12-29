@@ -81,3 +81,23 @@ test("shows valid page views without inventing deduplicated visitors or daily da
   assert.deepEqual(report.totals,{pageviews:14,visitors:null});
   assert.deepEqual(report.days,[]);
 });
+
+test("analytics fallbacks start together and fail independently", async () => {
+  const pending = new Map();
+  const report = readTrafficReport(config, 7, now, async (url) => {
+    if (url.pathname.endsWith("/count")) return Response.json({ data: { pageviews: 0, visitors: 0 } });
+    const by = url.searchParams.get("by");
+    if (by === "day") return Response.json({ data: [] });
+    if (by === "requestPath") return Response.json({ data: [{ requestPath: "/", pageviews: 4, visitors: 3 }] });
+    return new Promise((resolve) => pending.set(by, resolve));
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(pending.size, 2);
+  pending.get("environment")(new Response(null, { status: 503 }));
+  pending.get("day,requestPath")(Response.json({ data: [
+    { timestamp: now.toISOString(), pageviews: 4, visitors: 3 },
+  ] }));
+  const result = await report;
+  assert.deepEqual(result.totals, { pageviews: 4, visitors: null });
+  assert.equal(result.days.at(-1).pageviews, 4);
+});

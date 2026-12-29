@@ -4,17 +4,11 @@ import Link from "next/link";
 import { ArrowUp, MessageCircle } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { feedReader, pollVisible } from "@/lib/polling";
-import { MESSAGE_LIMIT, RECENT_MESSAGES, type Chat, type ChatMessage, type MessagePage } from "@/lib/messages";
+import { MESSAGE_LIMIT, mergeMessages, messageWindow, updateThread, type Chat, type ChatFeed, type MessagePage, type MessageReceipt } from "@/lib/messages";
 import { ChatAvatar, ChatIdentity } from "./chat-identity";
 import { Button } from "./ui/button";
 
-function merge(previous: ChatMessage[], incoming: ChatMessage[]) {
-  const messages = new Map(previous.map((message) => [message.id, message]));
-  for (const message of incoming) messages.set(message.id, message);
-  return [...messages.values()].sort((a, b) => a.sequence - b.sequence);
-}
-
-function stamp(value: string, includeTime = false) {
+function stamp(value: string | number, includeTime = false) {
   const date = new Date(value);
   const now = new Date();
   const today = date.toDateString() === now.toDateString();
@@ -25,8 +19,7 @@ function stamp(value: string, includeTime = false) {
   return includeTime ? `${day}, ${time}` : today ? time : day;
 }
 
-export function MessagesWorkspace({ userId, initialInbox, chat, initialThread, initialTag }: {
-  userId: string;
+export function MessagesWorkspace({ initialInbox, chat, initialThread, initialTag }: {
   initialInbox: Chat[];
   initialTag: string;
   chat: Chat | null;
@@ -46,34 +39,40 @@ export function MessagesWorkspace({ userId, initialInbox, chat, initialThread, i
   const retry = useRef<{ id: string; body: string } | null>(null);
   const endpoint = chat ? `/api/messages?chat=${chat.id}` : "/api/messages";
   const { messages, hasOlder } = thread;
-  const lastId = messages.at(-1)?.id;
+  const lastId = messages.at(-1)?.sequence;
   const known = useRef("");
   useLayoutEffect(() => {
-    known.current = messages.slice(-RECENT_MESSAGES).map(({ sequence }) => sequence).join(",");
-  }, [messages]);
+    known.current = messageWindow(thread);
+  }, [thread]);
 
   useEffect(() => {
-    const read = feedReader<{ inbox: Chat[]; thread: MessagePage | null; active?: boolean }>(endpoint, initialTag);
+    const read = feedReader<ChatFeed>(endpoint, initialTag);
     return pollVisible(async (signal) => {
       try {
         const data = await read(signal, known.current ? { "X-Message-Window": known.current } : {});
         if (signal.aborted) return;
         setDisconnected(false);
         if (!data) return;
-        setInbox(data.inbox);
-        if (typeof data.active === "boolean") setActive(data.active);
+        if ("change" in data) {
+          const { index, chat: updated } = data.change;
+          setInbox((previous) => {
+            const next = previous.filter(({ id }) => id !== updated.id);
+            next.splice(index, 0, updated);
+            return next;
+          });
+          setActive(updated.active);
+        } else {
+          setInbox(data.inbox);
+          const updated = data.inbox.find(({ id }) => id === chat?.id);
+          if (updated) setActive(updated.active);
+        }
         const latest = data.thread;
-        if (latest) setThread((previous) => {
-          const first = latest.messages[0];
-          const last = previous.messages.at(-1);
-          if (!last || (latest.hasOlder && first && first.sequence > last.sequence)) return latest;
-          return { ...previous, messages: merge(previous.messages, latest.messages) };
-        });
+        if (latest) setThread((previous) => updateThread(previous, latest));
       } catch {
         if (!signal.aborted) setDisconnected(true);
       }
     }, 4_000, 20_000);
-  }, [endpoint, initialTag]);
+  }, [endpoint, initialTag, chat?.id]);
 
   useLayoutEffect(() => {
     const node = timeline.current;
@@ -93,8 +92,11 @@ export function MessagesWorkspace({ userId, initialInbox, chat, initialThread, i
       const response = await fetch(`${endpoint}&before=${first.sequence}`);
       if (!response.ok) throw new Error();
       const page: MessagePage = await response.json();
+      // A large burst may have replaced the visible window while this page was in flight.
       if (timeline.current && page.messages.length) historyHeight.current = timeline.current.scrollHeight;
-      setThread((previous) => ({ messages: merge(previous.messages, page.messages), hasOlder: page.hasOlder }));
+      setThread((previous) => previous.messages[0]?.sequence !== first.sequence ? previous : {
+        messages: mergeMessages(previous.messages, page.messages), hasOlder: page.hasOlder,
+      });
     } catch {
       setError("Couldn’t load earlier messages.");
     } finally {
@@ -116,10 +118,11 @@ export function MessagesWorkspace({ userId, initialInbox, chat, initialThread, i
         body: JSON.stringify({ chat: chat.id, id, body }),
       });
       if (!response.ok) throw new Error();
-      const message: ChatMessage = await response.json();
+      const receipt: MessageReceipt = await response.json();
+      const message = { ...receipt, body, own: true };
       follow.current = true;
-      setThread((previous) => ({ ...previous, messages: merge(previous.messages, [message]) }));
-      setInbox((previous) => [{ ...chat, lastMessage: body, lastAt: message.createdAt }, ...previous.filter(({ id }) => id !== chat.id)]);
+      setThread((previous) => ({ ...previous, messages: mergeMessages(previous.messages, [message]) }));
+      setInbox((previous) => [{ ...chat, lastMessage: Array.from(body).slice(0, 160).join(""), lastAt: new Date(message.createdAt).toISOString() }, ...previous.filter(({ id }) => id !== chat.id)]);
       setDraft((current) => current.trim() === body ? "" : current);
       retry.current = null;
     } catch {
@@ -169,11 +172,11 @@ export function MessagesWorkspace({ userId, initialInbox, chat, initialThread, i
               <ol aria-label="Message history" aria-live="polite">
                 {messages.map((message, index) => {
                   const prior = messages[index - 1];
-                  const showTime = !prior || Date.parse(message.createdAt) - Date.parse(prior.createdAt) >= 30 * 60000;
-                  const own = message.senderId === userId;
+                  const showTime = !prior || message.createdAt - prior.createdAt >= 30 * 60000;
+                  const own = message.own;
                   return (
-                    <li key={message.id} data-own={own} data-grouped={!showTime && prior.senderId === message.senderId}>
-                      {showTime && <time dateTime={message.createdAt} suppressHydrationWarning>{stamp(message.createdAt, true)}</time>}
+                    <li key={message.sequence} data-own={own} data-grouped={!showTime && prior.own === own}>
+                      {showTime && <time dateTime={new Date(message.createdAt).toISOString()} suppressHydrationWarning>{stamp(message.createdAt, true)}</time>}
                       <p className="chat-bubble"><span className="sr-only">{own ? "You" : chat.name}: </span>{message.body}</p>
                     </li>
                   );

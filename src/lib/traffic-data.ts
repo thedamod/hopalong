@@ -84,23 +84,20 @@ export async function readTrafficReport(config: AnalyticsConfig, period: Traffic
   let total = counts(object(totalResult).data);
   // Some provider responses can disagree across aggregations. Query a single
   // production environment bucket as a second deduplicated visitor total.
-  if (total.pageviews < Math.max(pathViews, sumViews(days)) || total.visitors < maxPathVisitors) {
+  const checkTotals = total.pageviews < Math.max(pathViews, sumViews(days)) || total.visitors < maxPathVisitors;
+  const checkDays = sumViews(days) === 0 && Math.max(total.pageviews, pathViews) > 0;
+  const [environment, byPath] = await Promise.all([
+    checkTotals ? query("aggregate", "environment").then(rows).catch(() => []) : [],
+    checkDays ? query("aggregate", "day,requestPath").then(daily).catch(() => []) : [],
+  ]);
+  const production = environment.filter(row => typeof row.environment === "string" && row.environment.toLowerCase() === "production");
+  if (production.length === 1) {
     try {
-      const production = rows(await query("aggregate", "environment"))
-        .filter(row => typeof row.environment === "string" && row.environment.toLowerCase() === "production");
-      if (production.length === 1) {
-        const alternative = counts(production[0]);
-        if (alternative.pageviews >= total.pageviews && alternative.visitors >= total.visitors) total = alternative;
-      }
-    } catch { /* Preserve the valid path grouping when the fallback is unavailable. */ }
+      const alternative = counts(production[0]);
+      if (alternative.pageviews >= total.pageviews && alternative.visitors >= total.visitors) total = alternative;
+    } catch { /* Preserve valid counts if the fallback is malformed. */ }
   }
-  if (sumViews(days) === 0 && Math.max(total.pageviews, pathViews) > 0) {
-    try {
-      const fallback = daily(await query("aggregate", "day,requestPath"));
-      if (sumViews(fallback) > 0) days = fallback;
-    } catch { /* Do not display an empty graph as zero traffic. */ }
-    if (sumViews(days) === 0) days = [];
-  }
+  if (checkDays) days = sumViews(byPath) > 0 ? byPath : [];
   const pageviews = Math.max(total.pageviews, pathViews, sumViews(days));
   const visitors = total.visitors >= maxPathVisitors && total.visitors <= total.pageviews
     && (pageviews === 0 || total.pageviews > 0 && total.visitors > 0 && total.pageviews >= Math.max(pathViews, sumViews(days)))

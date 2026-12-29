@@ -1,11 +1,6 @@
-import { clsx, type ClassValue } from "clsx";
-import { twMerge } from "tailwind-merge";
+export { clsx as cn } from "clsx";
 
 export const PLATFORM_NAME = "RYDE";
-
-export function cn(...inputs: ClassValue[]) {
-  return twMerge(clsx(inputs));
-}
 
 export function sanitizePhoneForWhatsApp(rawPhone: string): string {
   const digits = rawPhone.replace(/\D/g, "");

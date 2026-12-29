@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { lookupCache } from "../src/lib/lookup-cache.ts";
-import { missingMessages, RECENT_MESSAGES } from "../src/lib/messages.ts";
+import { mergeMessages, messageWindow, missingMessages, RECENT_MESSAGES, updateThread } from "../src/lib/messages.ts";
 import { feedReader, pollVisible } from "../src/lib/polling.ts";
 import { decodePolyline6 } from "../src/lib/polyline.ts";
-import { privateTag, unchanged } from "../src/lib/private-response.ts";
+import { feedTag, privateTag, unchanged } from "../src/lib/private-response.ts";
 import { matchSummary } from "../src/lib/trips.ts";
 
 test("lookup caches are bounded, expire and retain successful empty searches", (t) => {
@@ -49,6 +49,45 @@ test("chat updates include late commits and fall back to history after a gap", (
   assert.equal(missingMessages(window, null), null);
   const page = Array.from({ length: RECENT_MESSAGES + 1 }, (_, i) => 100 - i);
   assert.deepEqual(missingMessages(page, page.slice(1).join(",")), [100]);
+});
+
+test("a short message window excludes paginated history but retains late inserts", () => {
+  const messages = [20, 24, 25].map((sequence) => ({ sequence }));
+  const page = [26, 25, 24, 21, 20, 19, 10];
+  const bounded = messageWindow({ messages, hasOlder: true });
+  assert.equal(bounded, "+20,24,25");
+  assert.deepEqual(missingMessages(page, bounded), [26, 21]);
+  assert.deepEqual(missingMessages(page, messageWindow({ messages, hasOlder: false })), [26, 21, 19, 10]);
+  assert.deepEqual(missingMessages([25, 24, 20, 19], bounded), []);
+  assert.equal(missingMessages(page, "24,x"), null);
+  assert.equal(missingMessages(page, ""), null);
+});
+
+test("chat bursts leave a usable history cursor and preserve concurrent sends", () => {
+  const burst = Array.from({ length: RECENT_MESSAGES + 1 }, (_, index) => 70 - index);
+  assert.equal(missingMessages(burst, "+3,4,70"), null);
+  const message = (sequence) => ({ sequence, body: "🚕 హైదరాబాదు " + sequence, own: true, createdAt: sequence * 1000 });
+  const previous = { messages: [3, 4, 70, 71].map(message), hasOlder: false };
+  const latest = { messages: [69, 70].map(message), hasOlder: true };
+  const replaced = updateThread(previous, latest);
+  assert.deepEqual(replaced, { messages: [69, 70, 71].map(message), hasOlder: true });
+  const update = { messages: [71, 72].map(message), hasOlder: false };
+  assert.deepEqual(updateThread(replaced, update), { messages: [69, 70, 71, 72].map(message), hasOlder: true });
+  assert.deepEqual(mergeMessages([4, 2].map(message), [1, 3, 4].map(message)), [1, 2, 3, 4].map(message));
+});
+
+test("inbox patches require the same user, open chat and unchanged other conversations", () => {
+  const chats = [{ id: "a" }, { id: "b" }];
+  const first = feedTag("u", "b", chats, 1, [5]);
+  const next = feedTag("u", "b", [{ id: "b", lastMessage: "Hi" }, chats[0]], 0, [6, 5]);
+  assert.notEqual(first.tag, next.tag);
+  assert.ok(first.tag.startsWith(next.inboxPrefix));
+  for (const different of [
+    feedTag("v", "b", chats, 1, [5]),
+    feedTag("u", "a", chats, 0, [5]),
+    feedTag("u", "b", [{ id: "a", active: false }, chats[1]], 1, [5]),
+    feedTag("u", "b", [chats[1]], 0, [5]),
+  ]) assert.ok(!different.tag.startsWith(first.inboxPrefix));
 });
 
 test("an unchanged private feed skips its body, never another user's or a changed version", async (t) => {

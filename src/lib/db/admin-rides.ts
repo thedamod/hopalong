@@ -1,15 +1,32 @@
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "./index";
 import { connection, trip, user } from "./schema";
-import { RideError } from "./rides";
+import { lockRequestTrips, RideError } from "./rides";
 
 export const ADMIN_RIDE_PAGE_SIZE = 50;
 export type AdminRideFilter = "all" | "upcoming" | "past" | "cancelled";
 
 export async function listAdminRides(page: number, filter: AdminRideFilter) {
   const now = new Date();
+  const guest = alias(trip, "admin_guest");
+  const requester = alias(user, "admin_requester");
+  type Member = { id: string; name: string; email: string; status: "accepted" | "pending" };
+  // Aggregate members on the paginated host query so ride rows aren't
+  // duplicated over the wire and both lists share the same snapshot.
+  const members = sql<Member[]>`coalesce((
+    select json_agg(json_build_object('id', ${connection.id}, 'name', ${requester.name},
+      'email', ${requester.email}, 'status', ${connection.status}) order by ${connection.createdAt}, ${connection.id})
+    from ${connection}
+    join ${trip} as admin_guest on ${guest.id} = case when ${connection.tripA} = ${trip.id}
+      then ${connection.tripB} else ${connection.tripA} end
+    join ${user} as admin_requester on ${requester.id} = ${guest.userId}
+    where (${connection.tripA} = ${trip.id} or ${connection.tripB} = ${trip.id})
+      and ${guest.userId} = ${connection.requesterId} and ${guest.cancelledAt} is null
+      and ${connection.status} in ('pending', 'accepted')
+  ), '[]'::json)`;
   const rows = await db.select({
+    members,
     id: trip.id, direction: trip.direction, label: trip.label, stops: trip.stops,
     leavesAt: trip.leavesAt, seatCapacity: trip.seatCapacity, cancelledAt: trip.cancelledAt,
     organizerName: user.name, organizerEmail: user.email,
@@ -22,38 +39,10 @@ export async function listAdminRides(page: number, filter: AdminRideFilter) {
     .orderBy(filter === "upcoming" ? asc(trip.leavesAt) : desc(trip.leavesAt), asc(trip.id))
     .limit(ADMIN_RIDE_PAGE_SIZE + 1).offset((page - 1) * ADMIN_RIDE_PAGE_SIZE);
   const rides = rows.slice(0, ADMIN_RIDE_PAGE_SIZE);
-  if (!rides.length) return { rides: [], hasMore: false };
-
-  const host = alias(trip, "admin_host");
-  const guest = alias(trip, "admin_guest");
-  const members = await db.select({
-    rideId: host.id, id: connection.id, name: user.name, email: user.email, status: connection.status,
-  }).from(connection)
-    .innerJoin(guest, and(
-      or(eq(guest.id, connection.tripA), eq(guest.id, connection.tripB)),
-      eq(guest.userId, connection.requesterId),
-    ))
-    .innerJoin(host, and(
-      or(eq(host.id, connection.tripA), eq(host.id, connection.tripB)),
-      // The guest owns one trip; the other trip is the hosted ride.
-      or(and(eq(guest.id, connection.tripA), eq(host.id, connection.tripB)),
-         and(eq(guest.id, connection.tripB), eq(host.id, connection.tripA))),
-    ))
-    .innerJoin(user, eq(user.id, guest.userId))
-    .where(and(inArray(host.id, rides.map((ride) => ride.id)), isNull(guest.cancelledAt),
-      inArray(connection.status, ["pending", "accepted"])))
-    .orderBy(asc(connection.createdAt), asc(connection.id));
-  const membersByRide = new Map<string, typeof members>();
-  for (const member of members) {
-    const group = membersByRide.get(member.rideId);
-    if (group) group.push(member);
-    else membersByRide.set(member.rideId, [member]);
-  }
   return {
     rides: rides.map((ride) => ({
       ...ride,
       active: !ride.cancelledAt && ride.leavesAt.getTime() > now.getTime(),
-      members: membersByRide.get(ride.id) ?? [],
     })),
     hasMore: rows.length > ADMIN_RIDE_PAGE_SIZE,
   };
@@ -73,12 +62,10 @@ export async function adminCancelRide(id: string) {
 // with the organizer's approvals. Revoking an accepted request frees its seat.
 export async function adminRemoveRider(rideId: string, connectionId: string) {
   await db.transaction(async (tx) => {
-    const [request] = await tx.select().from(connection).where(eq(connection.id, connectionId));
-    if (!request) throw new RideError("This rider is no longer on the ride.");
-    const locked = await tx.select().from(trip)
-      .where(inArray(trip.id, [request.tripA, request.tripB])).orderBy(asc(trip.id)).for("update");
-    const host = locked.find((row) => row.id === rideId && row.userId !== request.requesterId);
-    const guest = locked.find((row) => row.userId === request.requesterId);
+    const locked = await lockRequestTrips(tx, connectionId);
+    if (!locked.length) throw new RideError("This rider is no longer on the ride.");
+    const host = locked.find((row) => row.id === rideId && row.userId !== row.requesterId);
+    const guest = locked.find((row) => row.userId === row.requesterId);
     if (!host || host.seatCapacity === null || host.cancelledAt || host.leavesAt.getTime() <= Date.now() ||
         !guest || guest.cancelledAt) {
       throw new RideError("This rider is no longer on an active ride.");

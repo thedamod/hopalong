@@ -5,19 +5,21 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { QueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { connectRide, findRides, postRide, updatePhone } from "@/app/ride-actions";
 import { pollVisible } from "@/lib/polling";
 import { departureMinutesApart, rideSuggestions, shouldPromptToPost } from "@/lib/ride-suggestions";
 import { CAMPUS, DAYS_AHEAD, MATCH_KM, MAX_STOPS, MAX_VACANCIES, distanceKm, findNearbyStops, localTripTime, stopError, tripDate, tripTime, type Direction, type Draft, type Match, type MatchSummary, type Point, type Trip } from "@/lib/trips";
-import { RideWorkspace, SignOutButton } from "./ride-workspace";
-import { MatchRide } from "./match-ride";
 import { TripMap } from "./trip-map";
 import { Button } from "./ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "./ui/dialog";
 import { Input } from "./ui/input";
 
+const RideDialog = dynamic(() => import("./ride-dialog"));
+const RideWorkspace = dynamic(() => import("./ride-workspace").then((mod) => mod.RideWorkspace));
+const MatchRide = dynamic(() => import("./match-ride").then((mod) => mod.MatchRide), {
+  loading: () => <p className="empty-message" role="status">Loading ride…</p>,
+});
 const PlaceSearch = dynamic(() => import("./place-search").then((mod) => mod.PlaceSearch), {
   loading: () => <p role="status">Loading search…</p>,
 });
@@ -39,7 +41,9 @@ type Props = {
 };
 
 export function HopAlong({ user, configured, admin, examples, suggestedDate, today, dateLimit, failedSignIn }: Props) {
-  const [workspaceClient] = useState(() => new QueryClient());
+  const router = useRouter();
+  const [workspaceVersion, setWorkspaceVersion] = useState(0);
+  const [transitOpen, setTransitOpen] = useState(false);
   const [direction, setDirection] = useState<Direction>("from-campus");
   const [point, setPoint] = useState<Point | null>(null);
   const [stops, setStops] = useState<Point[]>([]);
@@ -116,6 +120,10 @@ export function HopAlong({ user, configured, admin, examples, suggestedDate, tod
   function open(next: Modal) {
     setDialogError("");
     setModal(next);
+  }
+
+  function closeDialog() {
+    if (!busy) open(null);
   }
 
   function invalidate() {
@@ -242,7 +250,7 @@ export function HopAlong({ user, configured, admin, examples, suggestedDate, tod
       setResult({ ...result, posted: true });
       open(null);
       setNotice("Trip posted.");
-      void workspaceClient.invalidateQueries();
+      setWorkspaceVersion((version) => version + 1);
     } catch { setDialogError("Could not post your trip. Try again."); } finally { setBusy(false); }
   }
 
@@ -257,7 +265,7 @@ export function HopAlong({ user, configured, admin, examples, suggestedDate, tod
       setResult({ ...result, tag: undefined, rides: result.rides.filter((trip) => trip.id !== match.id) });
       open(null);
       setNotice(`Request sent to ${match.name}.`);
-      void workspaceClient.invalidateQueries();
+      setWorkspaceVersion((version) => version + 1);
     } catch { setDialogError("Could not send the request. Try again."); } finally { setBusy(false); }
   }
 
@@ -270,6 +278,20 @@ export function HopAlong({ user, configured, admin, examples, suggestedDate, tod
       const response = await authClient.signIn.social({ provider: "google", callbackURL: "/", errorCallbackURL: "/?signin=failed" });
       if (response.error) setDialogError(response.error.message ?? "Could not start Google sign-in.");
     } catch { setDialogError("Could not start Google sign-in. Try again."); } finally { setBusy(false); }
+  }
+
+  async function signOut() {
+    setBusy(true);
+    try {
+      const { authClient } = await import("@/lib/auth-client");
+      const { error } = await authClient.signOut();
+      if (error) { setDialogError("Could not sign out. Try again."); return; }
+      open(null);
+      setOnboarded(false);
+      setPhone("");
+      invalidate();
+      router.refresh();
+    } catch { setDialogError("Could not sign out. Try again."); } finally { setBusy(false); }
   }
 
   async function submitPhone(event: FormEvent) {
@@ -404,20 +426,14 @@ export function HopAlong({ user, configured, admin, examples, suggestedDate, tod
           {error && <p className="inline-error" role="alert">{error}</p>}
           <div className="trip-actions">
             <Button className="search-submit" size="lg" disabled={busy} type="submit">{busy ? "Searching…" : "Find rides"}</Button>
-            <Dialog>
-              <DialogTrigger asChild>
-                <Button className="transit-trigger" size="icon" type="button" aria-label="Public transport" title="Public transport">
-                  <BusFront aria-hidden="true" />
-                </Button>
-              </DialogTrigger>
-              <DialogContent className="transit-dialog">
-                <DialogHeader>
-                  <DialogTitle>Public transport</DialogTitle>
-                  <DialogDescription>Scheduled buses and metro · IST</DialogDescription>
-                </DialogHeader>
-                <TransitOptions point={point} direction={direction} date={date} time={time} />
-              </DialogContent>
-            </Dialog>
+            <Button className="transit-trigger" size="icon" type="button" aria-label="Public transport" title="Public transport"
+              aria-haspopup="dialog" aria-expanded={transitOpen} onClick={() => setTransitOpen(true)}>
+              <BusFront aria-hidden="true" />
+            </Button>
+            {transitOpen && <RideDialog className="transit-dialog" title="Public transport"
+              description="Scheduled buses and metro · IST" onClose={() => setTransitOpen(false)}>
+              <TransitOptions point={point} direction={direction} date={date} time={time} />
+            </RideDialog>}
           </div>
         </form>
         <div id="map-panel"><TripMap direction={direction} point={point} stops={stops} picking={pinSide !== null} onPick={(value) => { if (pinSide) choosePoint(value, pinSide, true); }} onToggle={() => { if (pinSide) setPinSide(null); else pickOnMap(outsideSide); }} /></div>
@@ -443,54 +459,55 @@ export function HopAlong({ user, configured, admin, examples, suggestedDate, tod
           {renderMatches(result.draft, alternatives)}
         </section>}
       </section>}
-      {user && onboarded && <RideWorkspace key={user.id} userId={user.id} queryClient={workspaceClient} onUseTrip={useTrip} />}
+      {user && onboarded && <RideWorkspace key={user.id} refreshVersion={workspaceVersion} onUseTrip={useTrip} />}
     </main>
-    <Dialog open={modal !== null} onOpenChange={(isOpen) => { if (!isOpen && !busy) open(null); }}>
-      <DialogContent>
-        {modal === "account" && <>
-          <DialogHeader>
-            <DialogTitle>{user ? onboarded ? "Your account" : "Add your phone number" : "Sign in to RYDE"}</DialogTitle>
-            <DialogDescription>{user ? onboarded ? user.email : "Your number is shared only after you and another rider agree to connect." : "Use your Google account to post trips and connect with ride partners."}</DialogDescription>
-          </DialogHeader>
-          {!user && <p id="signup-disclaimer" className="dialog-note">
-            <strong>Disclaimer.</strong> RYDE is an independent service with no official affiliation with BITS Pilani.
-            Riders are responsible for their own conduct. RYDE is not responsible for users’ actions or for incidents
-            arising from rides arranged through the platform.
-          </p>}
-          {dialogError && <p className="inline-error" role="alert">{dialogError}</p>}
-          {user ? <form className="account-form" onSubmit={submitPhone}>
-            <label htmlFor="rider-phone" className="field-label">Phone number</label>
-            <Input id="rider-phone" type="tel" autoComplete="tel" maxLength={32} placeholder="+91 98765 43210" value={phone} onChange={(event) => setPhone(event.target.value)} required />
-            <Button type="submit" disabled={busy}>{busy ? "Saving…" : onboarded ? "Save number" : "Save and continue"}</Button>
-            <SignOutButton onDone={() => { open(null); setOnboarded(false); setPhone(""); invalidate(); }} onError={() => setDialogError("Could not sign out. Try again.")} />
-          </form> : configured ? <Button type="button" disabled={busy} aria-describedby="signup-disclaimer" onClick={() => void signIn()}>Continue with Google</Button>
-            : <p className="dialog-note">Google sign-in is unavailable in this demo.</p>}
-        </>}
-        {(modal === "publish" || modal === "no-match") && <form className="account-form" onSubmit={publish}>
-          <DialogHeader>
-            <DialogTitle>{modal === "no-match" ? "No rides near your time" : "Post a ride"}</DialogTitle>
-            <DialogDescription>{modal === "no-match" && result
-              ? `Post your ride for ${tripDate(result.draft.leavesAt)} at ${tripTime(result.draft.leavesAt)} (IST) so others can join you.`
-              : "Choose how many riders can join. You’ll review each request in My rides."}</DialogDescription>
-          </DialogHeader>
-          {dialogError && <p className="inline-error" role="alert">{dialogError}</p>}
-          <label htmlFor="ride-vacancies" className="field-label">Open seats</label>
-          <Input id="ride-vacancies" type="number" min={1} max={MAX_VACANCIES} step={1} required
-            value={seatCount} onChange={(event) => setSeatCount(event.target.value)} />
-          <DialogFooter>
-            {modal === "no-match" && <Button type="button" variant="ghost" className="bg-transparent text-[var(--muted-foreground)] hover:bg-muted hover:text-foreground" disabled={busy} onClick={() => open(null)}>{alternatives.length ? "See other times" : "Not now"}</Button>}
-            <Button type="submit" disabled={busy}>{busy ? "Posting…" : "Post ride"}</Button>
-          </DialogFooter>
-        </form>}
-        {modal === "request" && <>
-          <DialogHeader><DialogTitle>Join {pendingMatch?.match.name}’s ride</DialogTitle>
-            <DialogDescription>Request one seat for {pendingMatch && `${tripDate(pendingMatch.match.leavesAt)} at ${tripTime(pendingMatch.match.leavesAt)}`}. Your numbers are shared when the organizer approves.</DialogDescription></DialogHeader>
-          {dialogError && <p className="inline-error" role="alert">{dialogError}</p>}
-          {pendingMatch && <p className="request-stop">{result?.draft.direction === "to-campus" ? "Pickup" : "Drop-off"} · {pendingMatch.stop.label}</p>}
-          <DialogFooter><Button variant="outline" disabled={busy} onClick={() => open(null)}>Go back</Button>
-            <Button disabled={busy} onClick={() => void confirmRequest()}>{busy ? "Sending…" : "Send request"}</Button></DialogFooter>
-        </>}
-      </DialogContent>
-    </Dialog>
+    {modal === "account" && <RideDialog
+      title={user ? onboarded ? "Your account" : "Add your phone number" : "Sign in to RYDE"}
+      description={user ? onboarded ? user.email : "Your number is shared only after you and another rider agree to connect." : "Use your Google account to post trips and connect with ride partners."}
+      onClose={closeDialog}
+    >
+      {!user && <p id="signup-disclaimer" className="dialog-note">
+        <strong>Disclaimer.</strong> RYDE is an independent service with no official affiliation with BITS Pilani.
+        Riders are responsible for their own conduct. RYDE is not responsible for users’ actions or for incidents
+        arising from rides arranged through the platform.
+      </p>}
+      {dialogError && <p className="inline-error" role="alert">{dialogError}</p>}
+      {user ? <form className="account-form" onSubmit={submitPhone}>
+        <label htmlFor="rider-phone" className="field-label">Phone number</label>
+        <Input id="rider-phone" type="tel" autoComplete="tel" maxLength={32} placeholder="+91 98765 43210" value={phone} onChange={(event) => setPhone(event.target.value)} required />
+        <Button type="submit" disabled={busy}>{busy ? "Saving…" : onboarded ? "Save number" : "Save and continue"}</Button>
+        <Button type="button" variant="ghost" disabled={busy} onClick={() => void signOut()}>Sign out</Button>
+      </form> : configured ? <Button type="button" disabled={busy} aria-describedby="signup-disclaimer" onClick={() => void signIn()}>Continue with Google</Button>
+        : <p className="dialog-note">Google sign-in is unavailable in this demo.</p>}
+    </RideDialog>}
+    {(modal === "publish" || modal === "no-match") && <RideDialog
+      title={modal === "no-match" ? "No rides near your time" : "Post a ride"}
+      description={modal === "no-match" && result
+        ? `Post your ride for ${tripDate(result.draft.leavesAt)} at ${tripTime(result.draft.leavesAt)} (IST) so others can join you.`
+        : "Choose how many riders can join. You’ll review each request in My rides."}
+      onClose={closeDialog}
+      onSubmit={publish}
+      footer={<>
+        {modal === "no-match" && <Button type="button" variant="muted" disabled={busy} onClick={closeDialog}>{alternatives.length ? "See other times" : "Not now"}</Button>}
+        <Button type="submit" disabled={busy}>{busy ? "Posting…" : "Post ride"}</Button>
+      </>}
+    >
+      {dialogError && <p className="inline-error" role="alert">{dialogError}</p>}
+      <label htmlFor="ride-vacancies" className="field-label">Open seats</label>
+      <Input id="ride-vacancies" type="number" min={1} max={MAX_VACANCIES} step={1} required
+        value={seatCount} onChange={(event) => setSeatCount(event.target.value)} />
+    </RideDialog>}
+    {modal === "request" && pendingMatch && <RideDialog
+      title={`Join ${pendingMatch.match.name}’s ride`}
+      description={`Request one seat for ${tripDate(pendingMatch.match.leavesAt)} at ${tripTime(pendingMatch.match.leavesAt)}. Your numbers are shared when the organizer approves.`}
+      onClose={closeDialog}
+      footer={<>
+        <Button variant="outline" disabled={busy} onClick={closeDialog}>Go back</Button>
+        <Button disabled={busy} onClick={() => void confirmRequest()}>{busy ? "Sending…" : "Send request"}</Button>
+      </>}
+    >
+      {dialogError && <p className="inline-error" role="alert">{dialogError}</p>}
+      <p className="request-stop">{result?.draft.direction === "to-campus" ? "Pickup" : "Drop-off"} · {pendingMatch.stop.label}</p>
+    </RideDialog>}
   </>);
 }

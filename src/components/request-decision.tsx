@@ -41,7 +41,7 @@ export function ConfirmRequest({ id, decision, label }: { id: string; decision: 
   }
   if (complete) return <p role="status">Request {decision === "approve" ? "approved" : "declined"}.</p>;
   return <div className="space-y-3">
-    <Button disabled={busy} className={decision === "decline" ? "bg-[#292929] text-[#ff6b6b] hover:bg-[#333333]" : undefined} onClick={() => void confirm()}>{busy ? "Updating…" : `Confirm ${label.toLowerCase() === "approve" ? "approval" : "decline"}`}</Button>
+    <Button disabled={busy} variant={decision === "decline" ? "decline" : "default"} onClick={() => void confirm()}>{busy ? "Updating…" : `Confirm ${label.toLowerCase() === "approve" ? "approval" : "decline"}`}</Button>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
   </div>;
 }

@@ -1,7 +1,7 @@
 import "server-only";
 import nodemailer from "nodemailer";
 import { formatRideNotification } from "./ride-email";
-import { claimRideNotification, pendingNotificationIds, recordRideNotification } from "./db/ride-notifications";
+import { claimRideNotifications, pendingNotificationIds, recordRideNotifications } from "./db/ride-notifications";
 
 function smtpConfig() {
   const user = process.env.SMTP_USER?.trim();
@@ -10,60 +10,71 @@ function smtpConfig() {
   return user && pass && origin ? { user, pass, origin } : null;
 }
 
-function createTransport(config: NonNullable<ReturnType<typeof smtpConfig>>) {
+type Config = NonNullable<ReturnType<typeof smtpConfig>>;
+const CONCURRENCY = 2;
+
+function createTransport(config: Config) {
   return nodemailer.createTransport({
+    pool: true, maxConnections: CONCURRENCY,
     host: "smtp.gmail.com", port: 465, secure: true,
     auth: { user: config.user, pass: config.pass },
     connectionTimeout: 5000, greetingTimeout: 5000, socketTimeout: 8000,
   });
 }
 
-export type NotificationResult = "sent" | "failed" | "skipped" | "unconfigured";
+// Only claim messages we can start immediately. Reuse the SMTP connections
+// for subsequent pairs, and record both outcomes with one database update.
+async function deliver(ids: string[], config: Config, transport: ReturnType<typeof createTransport>) {
+  const claimed = await claimRideNotifications(ids);
+  const results = await Promise.all(claimed.map(async (notification) => {
+    try {
+      const { subject, text, html } = formatRideNotification(notification, config.origin);
+      const info = await transport.sendMail({
+        from: { name: "RYDE", address: config.user },
+        to: { name: notification.hostName, address: notification.hostEmail },
+        subject, text, html,
+        disableFileAccess: true, disableUrlAccess: true,
+      });
+      if (!info.accepted?.length) throw new Error("Mail rejected");
+      return { id: notification.id, sent: true };
+    } catch {
+      // Never automatically retry an uncertain SMTP delivery.
+      console.error("Ride notification delivery failed");
+      return { id: notification.id, sent: false };
+    }
+  }));
+  await recordRideNotifications(results);
+  return results;
+}
 
-export async function notifyRideOwner(id: string): Promise<NotificationResult> {
+export async function notifyRideOwner(id: string) {
   const config = smtpConfig();
-  if (!config) return "unconfigured";
-  let claimed = false;
-  let transport: ReturnType<typeof createTransport> | undefined;
-  try {
-    const notification = await claimRideNotification(id);
-    if (!notification) return "skipped";
-    claimed = true;
-    transport = createTransport(config);
-    const { subject, text, html } = formatRideNotification(notification, config.origin);
-    const info = await transport.sendMail({
-      from: { name: "RYDE", address: config.user },
-      to: { name: notification.hostName, address: notification.hostEmail },
-      subject, text, html,
-      disableFileAccess: true, disableUrlAccess: true,
-    });
-    if (!info.accepted?.length) throw new Error("Mail rejected");
-    await recordRideNotification(id, "sent");
-    return "sent";
-  } catch {
-    // Never automatically retry an uncertain SMTP delivery.
-    if (claimed) await recordRideNotification(id, "failed").catch(() => {});
-    console.error("Ride notification delivery failed");
-    return "failed";
-  } finally { transport?.close(); }
+  if (!config) return;
+  const transport = createTransport(config);
+  try { await deliver([id], config, transport); }
+  catch { console.error("Ride notification processing failed"); }
+  finally { transport.close(); }
 }
 
 export async function sendPendingRideNotifications() {
   const config = smtpConfig();
   if (!config) return { ok: false as const, error: "SMTP is not configured." };
-  const verifier = createTransport(config);
-  try { await verifier.verify(); }
-  catch { return { ok: false as const, error: "Google SMTP authentication failed. No notifications sent." }; }
-  finally { verifier.close(); }
-  const ids = await pendingNotificationIds(10);
-  let sent = 0, failed = 0, skipped = 0;
-  // Small sequential batches to remain within execution and provider limits.
-  for (const id of ids) {
-    const outcome = await notifyRideOwner(id);
-    if (outcome === "sent") sent++;
-    else if (outcome === "failed") failed++;
-    else skipped++;
-  }
-  const remaining = (await pendingNotificationIds(1)).length > 0;
-  return { ok: true as const, sent, failed, skipped, remaining };
+  const transport = createTransport(config);
+  try {
+    const [verified, ids] = await Promise.all([
+      transport.verify().catch(() => false), pendingNotificationIds(10),
+    ]);
+    if (!verified) return { ok: false as const, error: "Google SMTP authentication failed. No notifications sent." };
+
+    let sent = 0, failed = 0;
+    for (let i = 0; i < ids.length; i += CONCURRENCY) {
+      const results = await deliver(ids.slice(i, i + CONCURRENCY), config, transport);
+      for (const result of results) {
+        if (result.sent) sent++;
+        else failed++;
+      }
+    }
+    const remaining = (await pendingNotificationIds(1)).length > 0;
+    return { ok: true as const, sent, failed, skipped: ids.length - sent - failed, remaining };
+  } finally { transport.close(); }
 }
