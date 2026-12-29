@@ -175,7 +175,18 @@ export async function requestRide(userId: string, draft: Draft, targetId: string
     const [duplicate] = await tx.select({ found: existingRequest(targetId, userId) }).from(trip).where(eq(trip.id, targetId));
     if (duplicate?.found) throw new RideError("You already requested a seat on this ride.");
     await requireVacancy(tx, targetId);
-    await tx.insert(connection).values({ tripA, tripB, requesterId: userId, stopIndex });
+    const [created] = await tx.insert(connection).values({ tripA, tripB, requesterId: userId, stopIndex })
+      .returning({ id: connection.id });
+    const [host] = await tx.select({ email: user.email, name: user.name, verified: user.emailVerified })
+      .from(user).where(eq(user.id, target.userId));
+    const [guest] = await tx.select({ name: user.name }).from(user).where(eq(user.id, userId));
+    if (!host?.verified || !guest) return;
+    const [from, to] = target.direction === "from-campus"
+      ? [CAMPUS.label, target.label] : [target.label, CAMPUS.label];
+    return {
+      id: created.id, hostEmail: host.email, hostName: host.name, requesterName: guest.name,
+      from, to, leavesAt: target.leavesAt.toISOString(),
+    };
   });
 }
 
@@ -210,6 +221,24 @@ function connectionRows(userId: string) {
     .innerJoin(first, eq(first.id, connection.tripA))
     .innerJoin(second, eq(second.id, connection.tripB))
     .innerJoin(user, eq(user.id, sql`case when ${first.userId} = ${userId} then ${second.userId} else ${first.userId} end`));
+}
+
+// Email links are read-only until the authenticated host confirms the decision.
+export async function incomingRideRequest(userId: string, id: string) {
+  const [row] = await connectionRows(userId).where(and(
+    eq(connection.id, id), connectionScope(userId), ne(connection.requesterId, userId),
+  ));
+  if (!row) return null;
+  const host = row.first.userId === userId ? row.first : row.second;
+  const guest = row.first.userId === userId ? row.second : row.first;
+  if (guest.userId !== row.connection.requesterId) return null;
+  const [from, to] = host.direction === "from-campus"
+    ? [CAMPUS.label, host.label] : [host.label, CAMPUS.label];
+  return {
+    id: row.connection.id, name: row.name, from, to, leavesAt: host.leavesAt.toISOString(),
+    status: row.connection.status, active: stillUpcoming(host) && !guest.cancelledAt,
+    availableSeats: row.first.userId === userId ? row.firstSeats : row.secondSeats,
+  };
 }
 
 export async function listWorkspace(userId: string): Promise<Workspace> {

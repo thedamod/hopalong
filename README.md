@@ -54,6 +54,23 @@ The tab uses the documented Vercel Web Analytics API, with 7- and 30-day
 production traffic windows, unique visitors, page views and top pages. It
 reports unavailable data rather than inventing values.
 
+## Ride request emails
+
+Set `SMTP_USER` to the sending Google account and `SMTP_APP_PASSWORD` to a
+dedicated Google app password (requires 2-Step Verification; Workspace admins
+may disallow app passwords). Use the official app-password page at
+https://myaccount.google.com/apppasswords. Store the password as a sensitive
+production environment variable in Vercel, not in Git. The application uses
+smtp.gmail.com on port 465 with implicit TLS. No separate SMTP server is required.
+
+A newly committed join request sends one email to the verified campus account
+of the ride owner. Duplicate request submissions do not send another email.
+The email contains no phone number and links to an authenticated confirmation
+screen. Merely opening an email link, including link scanners, never approves
+or declines a request. The existing server-side owner and seat checks apply
+when confirming. If SMTP is missing or delivery fails, the request remains
+available in My rides; no automatic retry is attempted.
+
 ## Matching and contact sharing
 
 The BITS Hyderabad main gate is the campus endpoint. Riders choose a direction, an off-campus point, and a departure time in India Standard Time. Searches suggest rides with open seats departing up to **2 hours before or after** the selected time (inclusive), ordered by how close they are to the selected date and time. If no rides fall within that window, the search explains this and shows other upcoming departures along the same route, ordered by time proximity. All results travel in the same direction and have a stop within **3 km** of the off-campus point. The radius is measured straight-line. The map’s dashed line identifies the two endpoints.
