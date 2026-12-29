@@ -9,6 +9,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { connectRide, findRides, postRide, updatePhone } from "@/app/ride-actions";
 import { authClient } from "@/lib/auth-client";
+import { departureMinutesApart, rideSuggestions } from "@/lib/ride-suggestions";
 import { CAMPUS, DAYS_AHEAD, MATCH_KM, MAX_STOPS, MAX_VACANCIES, distanceKm, findNearbyStops, localTripTime, stopError, tripDate, tripTime, type Direction, type Draft, type Match, type NearbyStop, type Point, type Trip } from "@/lib/trips";
 import { PlaceSearch } from "./place-search";
 import { RideWorkspace, SignOutButton } from "./ride-workspace";
@@ -188,10 +189,10 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
         const now = Date.now();
         const rides = examples.flatMap((example) => {
           const nearby = findNearbyStops(draft.point, example);
-          const minutes = Math.abs(Date.parse(draft.leavesAt) - Date.parse(example.leavesAt)) / 60000;
+          const minutes = departureMinutesApart(Date.parse(draft.leavesAt), Date.parse(example.leavesAt));
           const departure = Date.parse(example.leavesAt);
           return draft.direction === example.direction && nearby.length && departure > now
-            ? [{ ...example, nearby, minutes: Math.ceil(minutes) }] : [];
+            ? [{ ...example, nearby, minutes }] : [];
         }).sort((a, b) => a.minutes - b.minutes);
         setResult({ draft, rides, posted });
       }
@@ -289,8 +290,7 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
     </div>;
   }
 
-  const exact = result?.rides.filter((ride) => ride.minutes === 0) ?? [];
-  const alternatives = result?.rides.filter((ride) => ride.minutes > 0) ?? [];
+  const { suggested, alternatives } = rideSuggestions(result?.rides ?? []);
   function locationControl(side: Endpoint) {
     const label = side === "pickup" ? "Pickup" : "Drop-off";
     const value = side === outsideSide ? point?.label : CAMPUS.label;
@@ -417,18 +417,21 @@ export function HopAlong({ user, configured, examples, suggestedDate, today, dat
       {result && <section className="results-section" ref={results} aria-label="Ride results">
         <div className="section-heading">
           <div>
-            <h2>{configured ? "Matching rides" : "Example matches"}</h2>
-            <p>Same direction · within {MATCH_KM} km</p>
+            <h2>{configured ? "Suggested rides" : "Example matches"}</h2>
+            <p>Same direction · within {MATCH_KM} km · within 2 hours</p>
           </div>
           {configured && !result.posted && <Button variant="outline" disabled={busy} onClick={() => { setSeatCount("1"); open("publish"); }}>Post a ride</Button>}
         </div>
         {notice && <p className="notice" role="status">{notice} <a href="#my-trips">My rides</a></p>}
-        {exact.length > 0
-          ? renderMatches(result.draft, exact)
-          : <p className="empty-message">No seats available at {tripTime(result.draft.leavesAt)} on {tripDate(result.draft.leavesAt)}.
-            {alternatives.length === 0 && " There are no other upcoming rides that match."}</p>}
+        {suggested.length > 0
+          ? renderMatches(result.draft, suggested)
+          : <p className="empty-message" role="status">No rides found within 2 hours of {tripTime(result.draft.leavesAt)} on {tripDate(result.draft.leavesAt)}.
+            {alternatives.length === 0 && " There are no other upcoming rides near your chosen location."}</p>}
         {alternatives.length > 0 && <section className="results-section" aria-labelledby="other-departures">
-          <div className="section-heading"><h2 id="other-departures">Other upcoming departures</h2></div>
+          <div className="section-heading"><div>
+            <h2 id="other-departures">Other upcoming departures</h2>
+            <p>Nearby rides at different times</p>
+          </div></div>
           {renderMatches(result.draft, alternatives)}
         </section>}
       </section>}
