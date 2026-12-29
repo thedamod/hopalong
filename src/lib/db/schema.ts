@@ -61,3 +61,12 @@ export const rideMessage = pgTable("ride_message", {
   index("ride_message_thread_idx").on(table.connectionId, table.sequence),
   check("ride_message_body", sql`char_length(${table.body}) <= 2000 and ${table.body} ~ '[^[:space:]]'`),
 ]);
+
+// A persistent claim prevents automatic retries and admin backfills from
+// notifying the same ride owner twice for one connection.
+export const rideNotificationDelivery = pgTable("ride_notification_delivery", {
+  connectionId: uuid("connection_id").primaryKey().references(() => connection.id, { onDelete: "cascade" }),
+  attemptedAt: timestamp("attempted_at", { withTimezone: true }).notNull().defaultNow(),
+  sentAt: timestamp("sent_at", { withTimezone: true }),
+  status: text().notNull().default("sending"),
+}, (table) => [check("ride_notification_status", sql`${table.status} in ('sending', 'sent', 'failed', 'skipped')`)]);

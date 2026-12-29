@@ -69,7 +69,14 @@ The email contains no phone number and links to an authenticated confirmation
 screen. Merely opening an email link, including link scanners, never approves
 or declines a request. The existing server-side owner and seat checks apply
 when confirming. If SMTP is missing or delivery fails, the request remains
-available in My rides; no automatic retry is attempted.
+available in My rides; no automatic retry is attempted. An additive delivery
+table claims each notification before invoking SMTP (and records acceptance).
+The admin button **Email pending ride owners** verifies SMTP, then sends up to
+ten still-active pending requests that have not been attempted; repeat only
+while more pending notifications are reported. Uncertain or failed deliveries
+are kept for review rather than automatically resent. Apply migrations normally;
+the notifications service also ensures this additive table exists under a
+transaction lock for older deployments.
 
 ## Matching and contact sharing
 
