@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { departureMinutesApart, rideSuggestions } from "../src/lib/ride-suggestions.ts";
+import { departureMinutesApart, rideSuggestions, shouldPromptToPost } from "../src/lib/ride-suggestions.ts";
 
 const departure = Date.parse("2027-01-06T00:30:00+05:30");
 const ride = (id, time) => ({
@@ -36,4 +36,13 @@ test("counts time across midnight and rejects either side beyond 120 minutes", (
   assert.equal(departureMinutesApart(Date.parse("2027-01-05T22:30:00+05:30"), departure), 120);
   assert.equal(departureMinutesApart(departure - 120 * 60_000 - 1, departure), 121);
   assert.equal(departureMinutesApart(departure + 120 * 60_000 + 1, departure), 121);
+});
+
+test("prompts to post if no rides are within two hours, including no alternatives", () => {
+  assert.equal(shouldPromptToPost([{ minutes: 121 }], true, false), true);
+  assert.equal(shouldPromptToPost([], true, false), true);
+  assert.equal(shouldPromptToPost([{ minutes: 120 }], true, false), false);
+  assert.equal(shouldPromptToPost([{ minutes: 121 }, { minutes: 30 }], true, false), false);
+  assert.equal(shouldPromptToPost([], true, true), false);
+  assert.equal(shouldPromptToPost([], false, false), false);
 });
