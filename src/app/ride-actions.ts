@@ -3,6 +3,7 @@
 import { parsePhoneNumberFromString } from "libphonenumber-js/max";
 import { z } from "zod";
 import { currentUser } from "@/lib/auth";
+import { notifyRideOwner } from "@/lib/ride-mailer";
 import { cancelRide, decideRide, publishRide, readContact, requestRide, RideError, riderPhone, savePhone, searchRides } from "@/lib/db/rides";
 import { itineraryEstimates, roadEstimates } from "@/lib/road-estimates";
 import { CAMPUS, draftSchema, MAX_STOPS, MAX_VACANCIES, type Draft } from "@/lib/trips";
@@ -62,7 +63,11 @@ export async function postRide(draft: Draft, seatCapacity: number) {
 }
 
 export async function connectRide(draft: Draft, targetId: string, stopIndex = 0) {
-  return run((userId) => requestRide(userId, draftSchema.parse(draft), z.uuid().parse(targetId), z.int().min(0).max(MAX_STOPS).parse(stopIndex)));
+  return run(async (userId) => {
+    const notification = await requestRide(userId, draftSchema.parse(draft), z.uuid().parse(targetId), z.int().min(0).max(MAX_STOPS).parse(stopIndex));
+    // Only a newly committed connection sends mail. Never roll back a request on SMTP failure.
+    if (notification) await notifyRideOwner(notification);
+  });
 }
 
 export async function removeRide(id: string) {
