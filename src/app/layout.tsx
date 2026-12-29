@@ -4,6 +4,7 @@ import "@fontsource-variable/geist-mono";
 import "leaflet/dist/leaflet.css";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./globals.css";
+import { SiteAnalytics } from "@/components/site-analytics";
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.BETTER_AUTH_URL || "http://localhost:3000"),
@@ -13,5 +14,5 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en" className="dark"><body>{children}</body></html>;
+  return <html lang="en" className="dark"><body>{children}<SiteAnalytics /></body></html>;
 }

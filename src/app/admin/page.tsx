@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdminRideAction } from "@/components/admin-ride-action";
+import { AdminTabs } from "@/components/admin-tabs";
 import { Button } from "@/components/ui/button";
 import { currentAdmin } from "@/lib/admin-auth";
 import { listAdminRides, type AdminRideFilter } from "@/lib/db/admin-rides";
@@ -39,6 +40,7 @@ export default async function AdminPage({ searchParams }: {
     </header>
     <main className="shell main-content admin-content">
       <div className="admin-heading"><h1>Ride admin</h1><p>Departures in IST</p></div>
+      <AdminTabs active="rides" />
       <nav className="admin-filters" aria-label="Filter rides">
         {filters.map((entry) => <Link key={entry.value} href={pageURL(entry.value)}
           aria-current={filter === entry.value ? "page" : undefined}>{entry.label}</Link>)}
