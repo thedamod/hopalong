@@ -368,3 +368,36 @@ button, a { -webkit-tap-highlight-color: transparent; }
 @media (max-width: 390px) {
   .nav-actions:has(.nav-messages) { gap: 8px; }
 }
+
+/* Ride moderation */
+.admin-content { max-width: 1112px; }
+.admin-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.admin-heading h1 { font-size: clamp(30px, 4vw, 42px); font-weight: 570; letter-spacing: -.05em; }
+.admin-heading p, .admin-no-members, .admin-ride p { color: var(--muted-foreground); font-size: 12px; }
+.admin-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 22px 0 12px; }
+.admin-filters a { padding: 7px 12px; border-radius: 6px; color: var(--muted-foreground); font-size: 13px; }
+.admin-filters a[aria-current="page"] { color: var(--foreground); background: var(--muted); }
+.admin-rides { border-top: 1px solid var(--border); }
+.admin-ride { border-bottom: 1px solid var(--border); padding-block: 18px; overflow-wrap: anywhere; }
+.admin-ride-main { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) auto; gap: 12px; align-items: start; }
+.admin-ride-main > div { min-width: 0; }
+.admin-ride h2 { font-size: 15px; font-weight: 550; margin-bottom: 4px; }
+.admin-ride time { font-size: 13px; display: block; margin-bottom: 4px; }
+.admin-members, .admin-no-members { margin-top: 12px; font-size: 13px; }
+.admin-members summary { color: var(--accent-text); cursor: pointer; width: fit-content; }
+.admin-members ul { margin-top: 10px; }
+.admin-members li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 8px 0; }
+.admin-members li > span { color: var(--muted-foreground); font-size: 12px; }
+.admin-members li strong { font-weight: 500; }
+.admin-pagination { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.admin-pagination > span { font-size: 12px; color: var(--muted-foreground); margin-right: auto; }
+@media (max-width: 480px) {
+  .site-nav:has(.nav-admin) { height: auto; min-height: 64px; padding-block: 8px; }
+  .nav-actions:has(.nav-admin) { flex-wrap: wrap; justify-content: flex-end; gap: 4px 8px; }
+}
+@media (max-width: 760px) {
+  .admin-ride-main { grid-template-columns: 1fr; }
+  .admin-ride-main > button { justify-self: start; }
+  .admin-members li { grid-template-columns: minmax(0, 1fr) auto; }
+  .admin-members li > button { grid-column: 1 / -1; justify-self: start; }
+}

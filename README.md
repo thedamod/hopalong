@@ -22,6 +22,24 @@ Open http://localhost:3000. With no credentials, you can use the Hyderabad map a
 
 Google sign-in requires a verified BITS Hyderabad Workspace account (`@hyderabad.bits-pilani.ac.in`). Keep the OAuth client secret and Better Auth secret in the ignored `.env.local` file.
 
+## Ride administration
+
+Set `RYDE_ADMIN_EMAILS` to a comma-separated list of the verified BITS Hyderabad
+Google account email addresses that should have admin access. Leave it empty to
+disable the dashboard. Do not use a public `NEXT_PUBLIC_` variable. Restart or
+redeploy after changing the allowlist; no database migration is needed.
+
+Allowlisted users see an **Admin** link and can open `/admin`. The dashboard lists
+published rides, organizers, departure times (IST), route stops, capacity and
+confirmed/pending riders; past and cancelled rides remain available for review.
+Admins can cancel upcoming rides or remove an individual pending/confirmed rider
+after confirmation. Cancellation and revocation preserve records instead of
+hard-deleting them. Revoking an accepted rider frees the reserved seat and stops
+contact/chat access. All page and mutation access is checked server-side; regular
+users and unverified accounts cannot access admin controls.
+
+Run the allowlist tests with `node --experimental-strip-types --test tests/admin-access.test.mjs`.
+
 ## Matching and contact sharing
 
 The BITS Hyderabad main gate is the campus endpoint. Riders choose a direction, an off-campus point, and a departure time in India Standard Time. Searches suggest rides with open seats departing up to **2 hours before or after** the selected time (inclusive), ordered by how close they are to the selected date and time. If no rides fall within that window, the search explains this and shows other upcoming departures along the same route, ordered by time proximity. All results travel in the same direction and have a stop within **3 km** of the off-campus point. The radius is measured straight-line. The map’s dashed line identifies the two endpoints.

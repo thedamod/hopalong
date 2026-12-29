@@ -1,5 +1,6 @@
 import { HopAlong } from "@/components/hopalong";
 import { authConfigured, currentUser } from "@/lib/auth";
+import { isAdmin } from "@/lib/admin-auth";
 import { riderPhone } from "@/lib/db/rides";
 import { DAYS_AHEAD, exampleTrips, localTripTime } from "@/lib/trips";
 
@@ -12,6 +13,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ s
     key={user?.id ?? "guest"}
     user={user}
     configured={authConfigured}
+    admin={isAdmin(session)}
     examples={examples}
     suggestedDate={localTripTime(examples[0] ? new Date(examples[0].leavesAt) : new Date(Math.ceil(now.getTime() / 1800000) * 1800000 + 1800000))}
     today={localTripTime(now).slice(0, 10)}
