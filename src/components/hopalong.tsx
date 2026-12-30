@@ -320,6 +320,10 @@ export function HopAlong({ user, configured, admin, examples, suggestedDate, tod
   }
 
   const { suggested, alternatives } = rideSuggestions(result?.rides ?? []);
+  const requestedDay = result && localTripTime(new Date(result.draft.leavesAt)).slice(0, 10);
+  const sameDayAlternatives = alternatives.filter((ride) =>
+    localTripTime(new Date(ride.leavesAt)).slice(0, 10) === requestedDay
+  );
   function locationControl(side: Endpoint) {
     const label = side === "pickup" ? "Pickup" : "Drop-off";
     const value = side === outsideSide ? point?.label : CAMPUS.label;
@@ -450,13 +454,13 @@ export function HopAlong({ user, configured, admin, examples, suggestedDate, tod
         {suggested.length > 0
           ? renderMatches(result.draft, suggested)
           : <p className="empty-message" role="status">No rides found within 2 hours of {tripTime(result.draft.leavesAt)} on {tripDate(result.draft.leavesAt)}.
-            {alternatives.length === 0 && " There are no other upcoming rides near your chosen location."}</p>}
-        {alternatives.length > 0 && modal !== "no-match" && <section className="results-section" aria-labelledby="other-departures">
+            {sameDayAlternatives.length === 0 && " There are no other matching departures that day."}</p>}
+        {sameDayAlternatives.length > 0 && modal !== "no-match" && <section className="results-section" aria-labelledby="other-departures">
           <div className="section-heading"><div>
-            <h2 id="other-departures">Other upcoming departures</h2>
+            <h2 id="other-departures">Other departures that day</h2>
             <p>Nearby rides at different times</p>
           </div></div>
-          {renderMatches(result.draft, alternatives)}
+          {renderMatches(result.draft, sameDayAlternatives)}
         </section>}
       </section>}
       {user && onboarded && <RideWorkspace key={user.id} refreshVersion={workspaceVersion} onUseTrip={useTrip} />}
@@ -486,16 +490,22 @@ export function HopAlong({ user, configured, admin, examples, suggestedDate, tod
         ? `Post your ride for ${tripDate(result.draft.leavesAt)} at ${tripTime(result.draft.leavesAt)} (IST) so others can join you.`
         : "Choose how many riders can join. You’ll review each request in My rides."}
       onClose={closeDialog}
-      onSubmit={publish}
+      className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
       footer={<>
-        {modal === "no-match" && <Button type="button" variant="muted" disabled={busy} onClick={closeDialog}>{alternatives.length ? "See other times" : "Not now"}</Button>}
-        <Button type="submit" disabled={busy}>{busy ? "Posting…" : "Post ride"}</Button>
+        {modal === "no-match" && <Button type="button" variant="muted" disabled={busy} onClick={closeDialog}>Not now</Button>}
+        <Button type="submit" form="publish-ride-form" disabled={busy}>{busy ? "Posting…" : "Post ride"}</Button>
       </>}
     >
-      {dialogError && <p className="inline-error" role="alert">{dialogError}</p>}
-      <label htmlFor="ride-vacancies" className="field-label">Open seats</label>
-      <Input id="ride-vacancies" type="number" min={1} max={MAX_VACANCIES} step={1} required
-        value={seatCount} onChange={(event) => setSeatCount(event.target.value)} />
+      {modal === "no-match" && result && sameDayAlternatives.length > 0 && <section aria-labelledby="dialog-other-departures">
+        <h3 id="dialog-other-departures" className="mb-2 text-sm font-medium">Other departures that day</h3>
+        {renderMatches(result.draft, sameDayAlternatives)}
+      </section>}
+      <form id="publish-ride-form" className="account-form" onSubmit={publish}>
+        {dialogError && <p className="inline-error" role="alert">{dialogError}</p>}
+        <label htmlFor="ride-vacancies" className="field-label">Open seats</label>
+        <Input id="ride-vacancies" type="number" min={1} max={MAX_VACANCIES} step={1} required
+          value={seatCount} onChange={(event) => setSeatCount(event.target.value)} />
+      </form>
     </RideDialog>}
     {modal === "request" && pendingMatch && <RideDialog
       title={`Join ${pendingMatch.match.name}’s ride`}

@@ -2,9 +2,9 @@ import { and, asc, desc, eq, exists, gt, inArray, isNotNull, isNull, lte, ne, no
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "./index";
 import { accountNotBlocked } from "./blocked-riders";
-import { departureMinutesApart } from "../ride-suggestions";
+import { departureMinutesApart, MATCH_WINDOW_MINUTES } from "../ride-suggestions";
 import { connection, profile, trip, user } from "./schema";
-import { CAMPUS, DAYS_AHEAD, distanceKm, findNearbyStops, MATCH_KM, rideSummary, stopError, type Connection, type Draft, type Match, type Trip, type Workspace } from "../trips";
+import { CAMPUS, CAMPUS_TIME_ZONE, DAYS_AHEAD, distanceKm, findNearbyStops, MATCH_KM, rideSummary, stopError, type Connection, type Draft, type Match, type Trip, type Workspace } from "../trips";
 
 const first = alias(trip, "first_trip");
 const second = alias(trip, "second_trip");
@@ -92,6 +92,10 @@ export async function searchRides(userId: string, draft: Draft, targetId?: strin
       from jsonb_array_elements(${trip.stops}) as waypoint(point))
   )`;
   const timeDelta = sql<number>`abs(extract(epoch from (${trip.leavesAt} - ${date.toISOString()}::timestamptz)))`;
+  // Keep close matches first and reserve the remaining slots for same-day options.
+  const otherDayFallback = sql`(${timeDelta} > ${MATCH_WINDOW_MINUTES * 60}
+    and (${trip.leavesAt} at time zone ${CAMPUS_TIME_ZONE})::date
+      <> (${date.toISOString()}::timestamptz at time zone ${CAMPUS_TIME_ZONE})::date)`;
   // A profile with no matches still returns one row. This replaces the
   // separate phone lookup on every search, estimate and background refresh.
   const results = await db.select({ trip, name: user.name, availableSeats }).from(profile)
@@ -113,7 +117,7 @@ export async function searchRides(userId: string, draft: Draft, targetId?: strin
     ))
     .leftJoin(user, eq(user.id, trip.userId))
     .where(eq(profile.userId, userId))
-    .orderBy(...(targetId ? [] : [timeDelta, nearest, trip.id]))
+    .orderBy(...(targetId ? [] : [otherDayFallback, timeDelta, nearest, trip.id]))
     .limit(targetId ? 1 : 30);
   if (!results.length) throw new RideError("Add your phone number to continue.");
   return results.flatMap((row) => {
