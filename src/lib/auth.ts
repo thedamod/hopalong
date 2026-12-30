@@ -2,6 +2,8 @@ import { betterAuth } from "better-auth/minimal";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { getSessionCookie } from "better-auth/cookies";
 import { headers } from "next/headers";
+import { eq } from "drizzle-orm";
+import { blockedEmails, canUseCampusAccount, isBlockedEmail } from "./blocked-access";
 import { db } from "./db";
 import { account, session, user, verification } from "./db/auth-schema";
 
@@ -26,6 +28,14 @@ function createAuth() {
         hd: CAMPUS_EMAIL_DOMAIN,
       },
     },
+    // Reject new sessions for listed accounts. Existing sessions are rejected
+    // independently by currentUser on every protected app entry point.
+    databaseHooks: { session: { create: { before: async (sessionData) => {
+      const config = process.env.RYDE_BLOCKED_EMAILS;
+      if (!blockedEmails(config).length) return;
+      const [accountOwner] = await db.select({ email: user.email }).from(user).where(eq(user.id, sessionData.userId));
+      if (!accountOwner || isBlockedEmail(accountOwner.email, config)) return false;
+    } } } },
     account: { encryptOAuthTokens: true },
     disabledPaths: ["/update-user", "/link-social", "/unlink-account", "/get-access-token", "/refresh-token", "/account-info"],
   });
@@ -44,5 +54,5 @@ export async function currentUser() {
   // Only skip anonymous requests. Better Auth still verifies every session against PostgreSQL.
   if (!getSessionCookie(requestHeaders)) return null;
   const user = (await getAuth()!.api.getSession({ headers: requestHeaders }))?.user;
-  return user?.emailVerified && user.email.toLowerCase().endsWith(`@${CAMPUS_EMAIL_DOMAIN}`) ? user : null;
+  return user && canUseCampusAccount(user, process.env.RYDE_BLOCKED_EMAILS) ? user : null;
 }

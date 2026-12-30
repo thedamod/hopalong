@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, exists, gt, inArray, isNotNull, isNull, lte, ne, notExists, or, sql, type SQLWrapper } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "./index";
+import { accountNotBlocked } from "./blocked-riders";
 import { departureMinutesApart } from "../ride-suggestions";
 import { connection, profile, trip, user } from "./schema";
 import { CAMPUS, DAYS_AHEAD, distanceKm, findNearbyStops, MATCH_KM, rideSummary, stopError, type Connection, type Draft, type Match, type Trip, type Workspace } from "../trips";
@@ -16,7 +17,7 @@ function hostedRequests(hostId: SQLWrapper | string) {
       when ${connection.tripA} = ${hostId} then ${connection.tripB} else ${connection.tripA} end
     where (${connection.tripA} = ${hostId} or ${connection.tripB} = ${hostId})
       and ${connection.requesterId} = ${guest.userId}
-      and ${guest.cancelledAt} is null
+      and ${guest.cancelledAt} is null and ${accountNotBlocked(guest.userId)}
   `;
 }
 
@@ -99,6 +100,7 @@ export async function searchRides(userId: string, draft: Draft, targetId?: strin
       eq(trip.direction, draft.direction),
       isNotNull(trip.seatCapacity),
       ne(trip.userId, userId),
+      accountNotBlocked(trip.userId),
       isNull(trip.cancelledAt),
       gt(trip.leavesAt, new Date()),
       gt(availableSeats, 0),
@@ -198,7 +200,8 @@ export async function requestRide(userId: string, draft: Draft, targetId: string
       duplicate: existingRequest(trip.id, userId), seats: vacancies(trip),
     }).from(trip)
       .leftJoin(connection, and(eq(connection.tripA, tripA), eq(connection.tripB, tripB)))
-      .where(eq(trip.id, targetId));
+      .where(and(eq(trip.id, targetId), accountNotBlocked(trip.userId)));
+    if (!state) throw new RideError("That ride is no longer available.");
     if (state.requesterId !== null) {
       if (state.requesterId === userId && state.stopIndex === stopIndex) return;
       throw new RideError("A request already exists for this ride.");
@@ -234,7 +237,7 @@ export async function cancelRide(userId: string, id: string) {
 }
 
 function connectionScope(userId: string) {
-  return or(eq(first.userId, userId), eq(second.userId, userId));
+  return and(or(eq(first.userId, userId), eq(second.userId, userId)), accountNotBlocked(first.userId), accountNotBlocked(second.userId));
 }
 
 function connectionRows(userId: string) {
@@ -257,7 +260,7 @@ export async function incomingRideRequest(userId: string, id: string) {
     .innerJoin(guest, and(eq(guest.userId, connection.requesterId),
       eq(guest.id, sql`case when ${host.id} = ${connection.tripA} then ${connection.tripB} else ${connection.tripA} end`)))
     .innerJoin(user, eq(user.id, guest.userId))
-    .where(and(eq(connection.id, id), ne(connection.requesterId, userId)));
+    .where(and(eq(connection.id, id), ne(connection.requesterId, userId), accountNotBlocked(guest.userId)));
   if (!row) return null;
   const [from, to] = row.direction === "from-campus"
     ? [CAMPUS.label, row.label] : [row.label, CAMPUS.label];
@@ -321,7 +324,8 @@ export async function decideRide(userId: string, id: string, status: "accepted" 
     }
     const [current] = await tx.select({
       status: connection.status, seats: status === "accepted" ? vacancies(trip) : sql<null>`null`,
-    }).from(connection).innerJoin(trip, eq(trip.id, host.id)).where(eq(connection.id, id));
+    }).from(connection).innerJoin(trip, eq(trip.id, host.id)).where(and(eq(connection.id, id), accountNotBlocked(guest.userId)));
+    if (!current) throw new RideError("This request is no longer available.");
     if (current?.status === status) return;
     if (current?.status !== "pending") throw new RideError("This request has already been answered.");
     if (status === "accepted") requireVacancy(current.seats);

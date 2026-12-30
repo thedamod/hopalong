@@ -40,6 +40,18 @@ users and unverified accounts cannot access admin controls.
 
 Run the allowlist tests with `node --experimental-strip-types --test tests/admin-access.test.mjs`.
 
+## Account moderation
+
+Set the server-only `RYDE_BLOCKED_EMAILS` production variable to the
+comma-separated list of exact BITS Hyderabad email addresses to block.
+Redeploy after changes. The list denies new sessions, rejects existing
+sessions at every authenticated app entry point, excludes blocked accounts
+from ride matching, approvals, contacts, messages and notification delivery.
+Do not commit actual emails. Admins can expand **Blocked accounts** and
+remove a listed account’s remaining rides and request-only trips. Removal
+soft-cancels records to preserve an audit history, without deleting users or
+other riders' records.
+
 ## Web Analytics
 
 Enable Web Analytics for RYDE in its Vercel project settings. The root layout
