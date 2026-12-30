@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "./index";
+import { accountNotBlocked } from "./blocked-riders";
 import { connection, rideMessage, trip, user } from "./schema";
 import { HISTORY_BYTES, HISTORY_MESSAGES, RECENT_BYTES, RECENT_MESSAGES, type Chat, type MessagePage } from "../messages";
 import { feedTag } from "../private-response";
@@ -17,6 +18,7 @@ function participant(userId: string) {
   return and(
     eq(connection.status, "accepted"),
     or(eq(first.userId, userId), eq(second.userId, userId)),
+    accountNotBlocked(first.userId), accountNotBlocked(second.userId),
   );
 }
 

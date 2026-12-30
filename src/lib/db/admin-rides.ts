@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "./index";
+import { isBlockedEmail } from "../blocked-access";
 import { connection, trip, user } from "./schema";
 import { lockRequestTrips, RideError } from "./rides";
 
@@ -75,4 +76,16 @@ export async function adminRemoveRider(rideId: string, connectionId: string) {
       .returning({ id: connection.id });
     if (!removed.length) throw new RideError("This rider has already been removed.");
   });
+}
+
+// Preserve evidence, but cancel every uncancelled trip belonging to this exact
+// blocked account, including request-only trips and past spam records.
+export async function adminCancelBlockedAccountRides(email: string) {
+  if (!isBlockedEmail(email, process.env.RYDE_BLOCKED_EMAILS)) throw new RideError("Account is not on the blocklist.");
+  const target = email.trim().toLowerCase();
+  const rows = await db.update(trip).set({ cancelledAt: new Date() })
+    .where(and(isNull(trip.cancelledAt), inArray(trip.userId,
+      db.select({ id: user.id }).from(user).where(sql`lower(trim(${user.email})) = ${target}`))))
+    .returning({ published: trip.seatCapacity });
+  return { published: rows.filter(row => row.published !== null).length, requests: rows.filter(row => row.published === null).length };
 }

@@ -2,6 +2,7 @@ import "server-only";
 import { and, asc, eq, gt, inArray, isNotNull, isNull, notExists, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "./index";
+import { accountNotBlocked } from "./blocked-riders";
 import { connection, rideNotificationDelivery, trip, user } from "./schema";
 import { CAMPUS } from "../trips";
 import { verifiedCampusAddress, type RideNotification } from "../ride-email";
@@ -48,7 +49,7 @@ function pendingRows(ids?: string[]) {
     .innerJoin(requester, eq(requester.id, guest.userId))
     .where(and(eq(connection.status, "pending"), isNotNull(host.seatCapacity),
       isNull(host.cancelledAt), isNull(guest.cancelledAt), gt(host.leavesAt, new Date()),
-      eq(organizer.emailVerified, true), sql`${organizer.email} ~* ${"^[a-z0-9._%+-]+@hyderabad[.]bits-pilani[.]ac[.]in$"}`, ids ? inArray(connection.id, ids) : undefined,
+      eq(organizer.emailVerified, true), accountNotBlocked(host.userId), accountNotBlocked(guest.userId), sql`${organizer.email} ~* ${"^[a-z0-9._%+-]+@hyderabad[.]bits-pilani[.]ac[.]in$"}`, ids ? inArray(connection.id, ids) : undefined,
       notExists(db.select({ id: rideNotificationDelivery.connectionId }).from(rideNotificationDelivery)
         .where(eq(rideNotificationDelivery.connectionId, connection.id)))))
     .orderBy(asc(connection.createdAt), asc(connection.id));

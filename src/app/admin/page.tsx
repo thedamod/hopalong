@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { BlockedAccountAction } from "@/components/blocked-account-action";
+import { blockedEmails, isBlockedEmail } from "@/lib/blocked-access";
 import { PendingNotificationAction } from "@/components/pending-notification-action";
 import { AdminRideAction } from "@/components/admin-ride-action";
 import { AdminTabs } from "@/components/admin-tabs";
@@ -43,6 +45,12 @@ export default async function AdminPage({ searchParams }: {
       <div className="admin-heading"><h1>Ride admin</h1><p>Departures in IST</p></div>
       <AdminTabs active="rides" />
       <PendingNotificationAction />
+      {blockedEmails(process.env.RYDE_BLOCKED_EMAILS).length > 0 && <details className="admin-members my-4">
+        <summary>Blocked accounts</summary>
+        <ul>{blockedEmails(process.env.RYDE_BLOCKED_EMAILS).map(email => <li key={email}>
+          <span>{email}</span><BlockedAccountAction email={email} />
+        </li>)}</ul>
+      </details>}
       <nav className="admin-filters" aria-label="Filter rides">
         {filters.map((entry) => <Link prefetch={false} key={entry.value} href={pageURL(entry.value)}
           aria-current={filter === entry.value ? "page" : undefined}>{entry.label}</Link>)}
@@ -59,7 +67,7 @@ export default async function AdminPage({ searchParams }: {
             <div className="admin-ride-main">
               <div>
                 <h2>{route.join(" → ")}</h2>
-                <p>{ride.organizerName} · <span>{ride.organizerEmail}</span></p>
+                <p>{ride.organizerName} · <span>{ride.organizerEmail}</span>{isBlockedEmail(ride.organizerEmail, process.env.RYDE_BLOCKED_EMAILS) && <span className="text-destructive"> · Blocked</span>}</p>
               </div>
               <div>
                 <time dateTime={ride.leavesAt.toISOString()}>{dateTime.format(ride.leavesAt)}</time>
